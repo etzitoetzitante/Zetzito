@@ -533,7 +533,8 @@ private fun DiscoverScreen(
                             Text(if (directoryLoading && directoryMode == "country") "Buscando…" else "Mi país")
                         }
                         OutlinedButton(onClick = {
-                            if (!hasCoarseLocation) locationPermissionLauncher.launch(Manifest.permission.ACCESS_COARSE_LOCATION)
+                            if (directoryClient == null) searchDirectory("nearby")
+                            else if (!hasCoarseLocation) locationPermissionLauncher.launch(Manifest.permission.ACCESS_COARSE_LOCATION)
                             else searchDirectory("nearby")
                         }, enabled = !directoryLoading, modifier = Modifier.weight(1f)) {
                             Text(if (directoryLoading && directoryMode == "nearby") "Buscando…" else "Cerca de mí")
