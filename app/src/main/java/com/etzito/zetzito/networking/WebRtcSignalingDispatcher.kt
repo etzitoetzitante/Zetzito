@@ -16,13 +16,12 @@ class WebRtcSignalingDispatcher(
     private val connection: SignalingConnection,
     private val localUserId: String,
     private val remoteUserId: String,
-    private val sessionId: String,
     private val peer: WebRtcPeerManager,
     private val scope: CoroutineScope,
     private val listener: Listener
 ) {
     interface Listener {
-        fun onConnectionRequest()
+        fun onConnectionRequest(sessionId: String)
         fun onConnectionAccepted()
         fun onConnectionRejected()
         fun onPeerDisconnected()
@@ -33,6 +32,7 @@ class WebRtcSignalingDispatcher(
 
     private var receiveJob: Job? = null
     @Volatile private var closed = false
+    @Volatile private var activeSessionId: String? = null
 
     /** Start exactly one receive loop after Ktor authentication succeeds. */
     fun start() {
@@ -56,7 +56,11 @@ class WebRtcSignalingDispatcher(
         }
     }
 
-    suspend fun requestConnection() = send(SignalingMessageType.CONNECTION_REQUEST)
+    suspend fun requestConnection() {
+        check(activeSessionId == null) { "A signaling session is already active" }
+        activeSessionId = UUID.randomUUID().toString()
+        send(SignalingMessageType.CONNECTION_REQUEST)
+    }
     suspend fun acceptConnection() = send(SignalingMessageType.CONNECTION_ACCEPTED)
     suspend fun rejectConnection() = send(SignalingMessageType.CONNECTION_REJECTED)
     suspend fun sendOffer(sdp: String) = send(SignalingMessageType.SDP_OFFER, JSONObject().put("sdp", checkedSdp(sdp)))
@@ -88,9 +92,10 @@ class WebRtcSignalingDispatcher(
         check(!closed) { "Signaling dispatcher is closed" }
         check(connection.authenticatedUserId == localUserId) { "Authenticated identity mismatch" }
         val now = System.currentTimeMillis()
+        val currentSessionId = activeSessionId ?: error("No active signaling session")
         val message = SignalingMessage(
             messageId = UUID.randomUUID().toString(),
-            sessionId = sessionId,
+            sessionId = currentSessionId,
             fromUserId = localUserId,
             toUserId = remoteUserId,
             type = type,
@@ -113,14 +118,20 @@ class WebRtcSignalingDispatcher(
             listener.onSignalingError("Invalid signaling message: ${error.message ?: "parse error"}")
             return
         }
-        if (!message.isFresh() || message.sessionId != sessionId ||
-            message.fromUserId != remoteUserId || message.toUserId != localUserId) {
+        if (!message.isFresh() || message.fromUserId != remoteUserId || message.toUserId != localUserId) {
             listener.onSignalingError("Ignored signaling message with invalid sender, recipient, session, or timestamp")
+            return
+        }
+        if (message.type == SignalingMessageType.CONNECTION_REQUEST && activeSessionId == null) {
+            activeSessionId = message.sessionId
+        }
+        if (message.sessionId != activeSessionId) {
+            listener.onSignalingError("Ignored signaling message for an unexpected session")
             return
         }
         try {
             when (message.type) {
-                SignalingMessageType.CONNECTION_REQUEST -> listener.onConnectionRequest()
+                SignalingMessageType.CONNECTION_REQUEST -> listener.onConnectionRequest(message.sessionId)
                 SignalingMessageType.CONNECTION_ACCEPTED -> listener.onConnectionAccepted()
                 SignalingMessageType.CONNECTION_REJECTED -> listener.onConnectionRejected()
                 SignalingMessageType.SDP_OFFER -> peer.acceptOffer(message.payload.getString("sdp"))
