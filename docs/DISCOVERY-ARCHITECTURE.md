@@ -108,7 +108,7 @@ The initial controls are available in Profile → Preferences: announce this dev
 - `DiscoveryDataSources.kt`: local and global transport contracts.
 - `NsdLocalDiscoveryDataSource.kt`: initial same-Wi-Fi NSD advertiser/browser with public-key fingerprint and 24-hour eligibility checks.
 
-No live discovery, signaling, backend, or P2P connection is active yet.
+Current status: same-Wi-Fi NSD discovery, the standalone signaling-server source, the authenticated Ktor WebSocket client, WebRTC peer transport, a peer-session coordinator, and peer-key authentication primitives exist in the repository. The global discovery directory and production signaling deployment are not available; the coordinator is not yet connected to the Compose UI and has not been tested between physical devices.
 
 ## Remote connection implementation foundation
 
@@ -137,7 +137,7 @@ The selected dependency versions are intentionally conservative for the reposito
 
 ## Ktor signaling client foundation
 
-`networking/KtorSignalingClient.kt` provides a secure-WebSocket-only Ktor client and a small active-session wrapper for text signaling frames. The client rejects non-WSS URLs and limits frame/message sizes. It is transport scaffolding only: there is no production signaling endpoint, authentication handshake, automatic reconnect, or active peer routing yet.
+`networking/KtorSignalingClient.kt` provides a secure-WebSocket-only Ktor client, performs the device-key challenge handshake, and exposes an active-session wrapper for text signaling frames. The client rejects non-WSS URLs and limits frame/message sizes. There is no production signaling endpoint or automatic reconnect.
 
 `networking/SignalingProtocol.kt` defines protocol version 1 and a short-lived signaling envelope for connection requests, acceptance/rejection, SDP, ICE, peer-authentication challenges/responses, disconnects, and errors. It is not a chat message format. Incoming messages must be checked for freshness, session membership, sender/recipient authorization, expected state transitions, and cryptographic replay protection before use.
 
