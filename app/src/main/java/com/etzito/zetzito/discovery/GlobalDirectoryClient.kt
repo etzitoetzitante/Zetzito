@@ -105,6 +105,18 @@ class GlobalDirectoryClient(
         )).take(limit)
     }
 
+    suspend fun blockProfile(targetUserId: String) {
+        require(targetUserId.matches(Regex("^[a-f0-9]{64}$")))
+        val body = JSONObject().put("targetUserId", targetUserId).toString()
+        signedRequest(HttpMethod.Post, "/v1/directory/block", body)
+    }
+
+    suspend fun unblockProfile(targetUserId: String) {
+        require(targetUserId.matches(Regex("^[a-f0-9]{64}$")))
+        val body = JSONObject().put("targetUserId", targetUserId).toString()
+        signedRequest(HttpMethod.Delete, "/v1/directory/block", body)
+    }
+
     override suspend fun publishActivity(userId: String, lastActiveAtEpochMillis: Long) {
         val identity = identityManager.getOrCreateIdentity()
         require(userId == identity.userId) { "Cannot publish activity for another device" }
