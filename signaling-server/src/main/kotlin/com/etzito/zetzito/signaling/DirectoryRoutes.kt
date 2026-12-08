@@ -9,6 +9,8 @@ import java.security.KeyFactory
 import java.security.MessageDigest
 import java.security.Signature
 import java.security.spec.X509EncodedKeySpec
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import java.io.File
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption
@@ -225,15 +227,37 @@ fun Route.directoryRoutes() {
                     now - (it["submittedAt"]?.jsonPrimitive?.longOrNull ?: 0L) < 24L * 60 * 60 * 1000
             }
             if (recent >= 5) return@post call.respondText("Report limit reached", status = io.ktor.http.HttpStatusCode.TooManyRequests)
-            directoryReports.addLast(buildJsonObject {
-                put("reportId", java.util.UUID.randomUUID().toString())
+            val reportId = java.util.UUID.randomUUID().toString()
+            val report = buildJsonObject {
+                put("reportId", reportId)
                 put("reporterUserId", auth.first); put("targetUserId", target)
                 put("reason", reason); if (details.isNotBlank()) put("details", details)
                 put("submittedAt", now); put("status", "PENDING")
-            })
+            }
+            directoryReports.addLast(report)
             while (directoryReports.size > 10000) directoryReports.pollFirst()
+            // Save first: an SMTP outage must never discard a safety report.
             persistDirectoryState()
-            call.respondText("{\"ok\":true,\"status\":\"received\"}")
+            val targetProfile = directoryProfiles[target]
+            val emailSent = withContext(Dispatchers.IO) {
+                ReportEmailNotifier.send(
+                    reportId = reportId,
+                    reporterUserId = auth.first,
+                    targetUserId = target,
+                    targetDisplayName = targetProfile?.displayName,
+                    targetAge = targetProfile?.age,
+                    targetCountry = targetProfile?.countryCode,
+                    reason = reason,
+                    details = details,
+                    submittedAt = now
+                )
+            }
+            val response = buildJsonObject {
+                put("ok", true)
+                put("status", "received")
+                put("emailSent", emailSent)
+            }
+            call.respondText(response.toString(), contentType = io.ktor.http.ContentType.Application.Json)
         }
 
         get("/country") {
