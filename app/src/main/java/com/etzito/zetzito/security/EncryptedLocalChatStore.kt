@@ -42,14 +42,12 @@ class EncryptedLocalChatStore(context: Context) {
         val encrypted = cipher.doFinal(bytes)
         val packed = cipher.iv + encrypted
         val stored = VERSION_PREFIX + Base64.encodeToString(packed, Base64.NO_WRAP)
-        check(preferences.edit().putString(DATA_KEY, stored).commit()) {
-            "Could not save encrypted conversation history"
-        }
+        preferences.edit().putString(DATA_KEY, stored).apply()
     }
 
     @Synchronized
     fun clear() {
-        preferences.edit().remove(DATA_KEY).commit()
+        preferences.edit().remove(DATA_KEY).apply()
     }
 
     private fun getOrCreateKey(): SecretKey {
