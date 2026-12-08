@@ -408,12 +408,17 @@ fun Route.directoryRoutes() {
                 put("addedAt", now)
                 put("addedBy", "OWNER_INVITATION")
             }
-            synchronized(directoryStateLock) {
+            val consumed = synchronized(directoryStateLock) {
                 if (directoryModeratorInvites.remove(hash) == null) {
-                    return@post call.respondText("Invitation already used", status = io.ktor.http.HttpStatusCode.Conflict)
+                    false
+                } else {
+                    directoryModerators[auth.first] = moderator
+                    persistDirectoryState()
+                    true
                 }
-                directoryModerators[auth.first] = moderator
-                persistDirectoryState()
+            }
+            if (!consumed) {
+                return@post call.respondText("Invitation already used", status = io.ktor.http.HttpStatusCode.Conflict)
             }
             call.respondText("{\"ok\":true,\"role\":\"MODERATOR\"}")
         }
