@@ -174,6 +174,8 @@ private fun ZetzitoApp() {
     var managingAlbums by remember { mutableStateOf(false) }
     var preferencesOpen by remember { mutableStateOf(false) }
     var privacyOpen by remember { mutableStateOf(false) }
+    var administrationOpen by remember { mutableStateOf(false) }
+    var isAdministrator by remember { mutableStateOf(false) }
     val activityPrefs = remember { context.getSharedPreferences(ACTIVITY_PREFS, Context.MODE_PRIVATE) }
     var lastActive by remember { mutableLongStateOf(activityPrefs.getLong("last_active", 0L)) }
     var showActivityStatus by remember { mutableStateOf(activityPrefs.getBoolean("show_activity", true)) }
@@ -206,6 +208,16 @@ private fun ZetzitoApp() {
         }
     }
     var likedPeople by remember { mutableStateOf(context.getSharedPreferences(DISCOVERY_PREFS, Context.MODE_PRIVATE).getStringSet("liked_people", emptySet())?.toSet() ?: emptySet()) }
+    LaunchedEffect(directoryServerUrl) {
+        isAdministrator = false
+        if (directoryServerUrl.startsWith("https://", true)) {
+            val client = runCatching { GlobalDirectoryClient(directoryServerUrl) }.getOrNull()
+            if (client != null) {
+                isAdministrator = client.checkAdministratorAccess()
+                client.close()
+            }
+        }
+    }
     LaunchedEffect(directoryServerUrl) {
         val shouldRefreshDirectoryPresence =
             directoryServerUrl.startsWith("https://", true) &&
@@ -264,6 +276,7 @@ private fun ZetzitoApp() {
                                 managingAlbums = false
                                 preferencesOpen = false
                                 privacyOpen = false
+                                administrationOpen = false
                             },
                             icon = { Text(tab.symbol, fontSize = 23.sp) },
                             label = { Text(stringResource(when (tab) { AppTab.Discover -> R.string.tab_discover; AppTab.Likes -> R.string.tab_likes; AppTab.Chats -> R.string.tab_chats; AppTab.Profile -> R.string.tab_profile })) }
@@ -312,7 +325,9 @@ private fun ZetzitoApp() {
                     )
                     AppTab.Chats -> ChatsScreen(context, blockedPeople)
                     AppTab.Profile -> {
-                        if (privacyOpen) {
+                        if (administrationOpen && isAdministrator) {
+                            AdministrationScreen(directoryServerUrl = directoryServerUrl, onBack = { administrationOpen = false })
+                        } else if (privacyOpen) {
                             PrivacyScreen(
                                 blockedPeople = blockedPeople,
                                 profileVisible = profileVisible,
@@ -418,7 +433,15 @@ private fun ZetzitoApp() {
                                 }
                             )
                         } else {
-                            ProfileScreen(profile = profile, onEdit = { editingProfile = true }, onAlbums = { managingAlbums = true }, onPreferences = { preferencesOpen = true }, onPrivacy = { privacyOpen = true })
+                            ProfileScreen(
+                                profile = profile,
+                                onEdit = { editingProfile = true },
+                                onAlbums = { managingAlbums = true },
+                                onPreferences = { preferencesOpen = true },
+                                onPrivacy = { privacyOpen = true },
+                                showAdministration = isAdministrator,
+                                onAdministration = { administrationOpen = true }
+                            )
                         }
                     }
                 }
@@ -1148,7 +1171,15 @@ private fun PrivacySwitchCard(title: String, description: String, checked: Boole
 }
 
 @Composable
-private fun ProfileScreen(profile: UserProfile, onEdit: () -> Unit, onAlbums: () -> Unit, onPreferences: () -> Unit, onPrivacy: () -> Unit) {
+private fun ProfileScreen(
+    profile: UserProfile,
+    onEdit: () -> Unit,
+    onAlbums: () -> Unit,
+    onPreferences: () -> Unit,
+    onPrivacy: () -> Unit,
+    showAdministration: Boolean,
+    onAdministration: () -> Unit
+) {
     Column(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(24.dp),
         horizontalAlignment = Alignment.CenterHorizontally
@@ -1191,10 +1222,111 @@ private fun ProfileScreen(profile: UserProfile, onEdit: () -> Unit, onAlbums: ()
         ProfileOption(stringResource(R.string.my_albums_title), stringResource(R.string.manage_shared_photos), onClick = onAlbums)
         ProfileOption(stringResource(R.string.privacy_security), stringResource(R.string.control_content_visibility), onClick = onPrivacy)
         ProfileOption(stringResource(R.string.preferences), stringResource(R.string.discovery_notifications), onClick = onPreferences)
+        if (showAdministration) {
+            ProfileOption("Administración", "Revisar denuncias y moderar la comunidad", onClick = onAdministration)
+        }
         Spacer(Modifier.height(16.dp))
         Text(stringResource(R.string.profile_local_notice),
             color = Muted, fontSize = 11.sp)
         Text("Zetzito · Versión 0.1.0", color = Muted, fontSize = 11.sp)
+    }
+}
+
+
+@Composable
+private fun AdministrationScreen(directoryServerUrl: String, onBack: () -> Unit) {
+    val scope = rememberCoroutineScope()
+    var reports by remember { mutableStateOf<List<org.json.JSONObject>>(emptyList()) }
+    var loading by remember { mutableStateOf(false) }
+    var status by remember { mutableStateOf("Cargando denuncias…") }
+    var selectedFilter by remember { mutableStateOf("PENDING") }
+
+    fun refresh() {
+        scope.launch {
+            loading = true
+            status = "Consultando el servidor…"
+            val client = runCatching { GlobalDirectoryClient(directoryServerUrl) }.getOrNull()
+            if (client == null) {
+                status = "No se pudo crear la conexión segura."
+                loading = false
+                return@launch
+            }
+            try {
+                reports = client.fetchModerationReports(selectedFilter)
+                status = if (reports.isEmpty()) "No hay denuncias en esta categoría." else "${reports.size} denuncia(s)"
+            } catch (error: Exception) {
+                status = "Error al consultar: ${error.message ?: "acceso no disponible"}"
+            } finally {
+                client.close()
+                loading = false
+            }
+        }
+    }
+
+    LaunchedEffect(directoryServerUrl, selectedFilter) { refresh() }
+
+    Column(Modifier.fillMaxSize().padding(horizontal = 18.dp)) {
+        Row(Modifier.fillMaxWidth().padding(vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+            TextButton(onClick = onBack) { Text("‹ Volver") }
+            Spacer(Modifier.width(8.dp))
+            Text("Administración", fontSize = 23.sp, fontWeight = FontWeight.Bold)
+        }
+        Text("Panel privado de moderación", color = Violet, fontWeight = FontWeight.SemiBold)
+        Text("Las decisiones quedan registradas en el servidor y asociadas a tu identidad de administrador.", color = Muted, fontSize = 12.sp)
+        Spacer(Modifier.height(12.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            listOf("PENDING" to "Pendientes", "REVIEWED" to "Revisadas", "DISMISSED" to "Descartadas", "ALL" to "Todas").forEach { (key, label) ->
+                FilterChip(selected = selectedFilter == key, onClick = { selectedFilter = key }, label = { Text(label, fontSize = 10.sp) })
+            }
+        }
+        Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+            Text(status, color = Muted, fontSize = 12.sp)
+            TextButton(onClick = { refresh() }, enabled = !loading) { Text("Actualizar") }
+        }
+        LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp), contentPadding = PaddingValues(bottom = 24.dp)) {
+            items(reports, key = { it.optString("reportId") }) { report ->
+                Card(modifier = Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = Panel), shape = RoundedCornerShape(16.dp)) {
+                    Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text("Motivo: ${report.optString("reason", "OTHER")}", fontWeight = FontWeight.Bold)
+                        Text("Folio: ${report.optString("reportId")}", color = Muted, fontSize = 10.sp)
+                        Text("Perfil: ${report.optString("targetUserId").take(12)}…", color = Muted, fontSize = 11.sp)
+                        Text("Reportó: ${report.optString("reporterUserId").take(12)}…", color = Muted, fontSize = 11.sp)
+                        Text("Fecha: ${report.optLong("submittedAt")}", color = Muted, fontSize = 11.sp)
+                        val details = report.optString("details")
+                        if (details.isNotBlank()) Text("Detalles: $details", fontSize = 12.sp)
+                        Text("Estado: ${report.optString("status", "PENDING")}", color = Violet, fontSize = 12.sp)
+                        if (report.optString("status", "PENDING") == "PENDING") {
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Button(onClick = {
+                                    scope.launch {
+                                        val actionClient = runCatching { GlobalDirectoryClient(directoryServerUrl) }.getOrNull()
+                                        if (actionClient != null) {
+                                            runCatching { actionClient.reviewModerationReport(report.optString("reportId"), "REVIEWED") }
+                                                .onSuccess { refresh() }
+                                                .onFailure { status = "No se pudo guardar: ${it.message}" }
+                                            actionClient.close()
+                                        }
+                                    }
+                                }, colors = ButtonDefaults.buttonColors(containerColor = Violet)) { Text("Marcar revisada") }
+                                OutlinedButton(onClick = {
+                                    scope.launch {
+                                        val actionClient = runCatching { GlobalDirectoryClient(directoryServerUrl) }.getOrNull()
+                                        if (actionClient != null) {
+                                            runCatching { actionClient.reviewModerationReport(report.optString("reportId"), "DISMISSED") }
+                                                .onSuccess { refresh() }
+                                                .onFailure { status = "No se pudo descartar: ${it.message}" }
+                                            actionClient.close()
+                                        }
+                                    }
+                                }) { Text("Descartar") }
+                            }
+                        } else {
+                            Text("Moderador: ${report.optString("moderatorUserId").take(12)}…", color = Muted, fontSize = 10.sp)
+                        }
+                    }
+                }
+            }
+        }
     }
 }
 
