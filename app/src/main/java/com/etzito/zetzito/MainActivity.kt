@@ -4,6 +4,9 @@ import android.content.Context
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.activity.result.PickVisualMediaRequest
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -21,6 +24,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
+import android.net.Uri
+import android.provider.OpenableColumns
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
@@ -57,6 +62,21 @@ private data class UserProfile(
 )
 
 private const val PROFILE_PREFS = "zetzito_profile"
+private const val ALBUM_PREFS = "zetzito_albums"
+private data class AlbumMedia(val uri: String, val name: String)
+private fun loadAlbumMedia(context: Context): List<AlbumMedia> =
+    context.getSharedPreferences(ALBUM_PREFS, Context.MODE_PRIVATE).getStringSet("media", emptySet()).orEmpty()
+        .mapNotNull { entry -> val p = entry.split("|", limit = 2); if (p.size == 2) AlbumMedia(p[0], p[1]) else null }
+private fun saveAlbumMedia(context: Context, media: List<AlbumMedia>) {
+    context.getSharedPreferences(ALBUM_PREFS, Context.MODE_PRIVATE).edit().putStringSet("media", media.map { it.uri + "|" + it.name }.toSet()).apply()
+}
+private fun mediaDisplayName(context: Context, uri: Uri): String {
+    var name = "Archivo multimedia"
+    context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
+        if (c.moveToFirst()) { val i = c.getColumnIndex(OpenableColumns.DISPLAY_NAME); if (i >= 0) name = c.getString(i) ?: name }
+    }
+    return name
+}
 
 private fun loadProfile(context: Context): UserProfile {
     val prefs = context.getSharedPreferences(PROFILE_PREFS, Context.MODE_PRIVATE)
@@ -113,6 +133,16 @@ private fun ZetzitoApp() {
     val context = androidx.compose.ui.platform.LocalContext.current
     var profile by remember { mutableStateOf(loadProfile(context)) }
     var editingProfile by remember { mutableStateOf(false) }
+    var managingAlbums by remember { mutableStateOf(false) }
+    var albumMedia by remember { mutableStateOf(loadAlbumMedia(context)) }
+    val albumPicker = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(20)) { uris ->
+        val additions = uris.map { uri ->
+            try { context.contentResolver.takePersistableUriPermission(uri, android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION) } catch (_: Exception) { }
+            AlbumMedia(uri.toString(), mediaDisplayName(context, uri))
+        }
+        albumMedia = (albumMedia + additions).distinctBy { it.uri }
+        saveAlbumMedia(context, albumMedia)
+    }
 
     MaterialTheme(colorScheme = ZetzitoColors) {
         Scaffold(
@@ -139,7 +169,18 @@ private fun ZetzitoApp() {
                     AppTab.Likes -> LikesScreen()
                     AppTab.Chats -> ChatsScreen()
                     AppTab.Profile -> {
-                        if (editingProfile) {
+                        if (managingAlbums) {
+                            AlbumScreen(
+                                media = albumMedia,
+                                onAdd = { albumPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo)) },
+                                onRemove = { item ->
+                                    try { context.contentResolver.releasePersistableUriPermission(Uri.parse(item.uri), android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION) } catch (_: Exception) { }
+                                    albumMedia = albumMedia.filterNot { it.uri == item.uri }
+                                    saveAlbumMedia(context, albumMedia)
+                                },
+                                onBack = { managingAlbums = false }
+                            )
+                        } else if (editingProfile) {
                             EditProfileScreen(
                                 initialProfile = profile,
                                 onCancel = { editingProfile = false },
@@ -150,7 +191,7 @@ private fun ZetzitoApp() {
                                 }
                             )
                         } else {
-                            ProfileScreen(profile = profile, onEdit = { editingProfile = true })
+                            ProfileScreen(profile = profile, onEdit = { editingProfile = true }, onAlbums = { managingAlbums = true })
                         }
                     }
                 }
@@ -292,7 +333,7 @@ private fun ChatsScreen() {
 }
 
 @Composable
-private fun ProfileScreen(profile: UserProfile, onEdit: () -> Unit) {
+private fun ProfileScreen(profile: UserProfile, onEdit: () -> Unit, onAlbums: () -> Unit) {
     Column(
         Modifier.fillMaxSize().padding(24.dp),
         horizontalAlignment = Alignment.CenterHorizontally
@@ -332,7 +373,7 @@ private fun ProfileScreen(profile: UserProfile, onEdit: () -> Unit) {
             colors = ButtonDefaults.buttonColors(containerColor = Violet)
         ) { Text("Editar mi información") }
         Spacer(Modifier.height(12.dp))
-        ProfileOption("Mis álbumes", "Administra las fotos que compartes")
+        ProfileOption("Mis álbumes", "Administra las fotos que compartes", onClick = onAlbums)
         ProfileOption("Privacidad y seguridad", "Controla quién puede ver tu contenido")
         ProfileOption("Preferencias", "Descubrimiento y notificaciones")
         Spacer(Modifier.weight(1f))
@@ -465,9 +506,62 @@ private fun ProfileTextField(
 }
 
 @Composable
-private fun ProfileOption(title: String, description: String) {
+private fun AlbumScreen(media: List<AlbumMedia>, onAdd: () -> Unit, onRemove: (AlbumMedia) -> Unit, onBack: () -> Unit) {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val prefs = remember { context.getSharedPreferences(ALBUM_PREFS, Context.MODE_PRIVATE) }
+    var visibility by remember { mutableStateOf(prefs.getString("visibility", "Privado") ?: "Privado") }
+    Column(Modifier.fillMaxSize().padding(horizontal = 20.dp)) {
+        Row(Modifier.fillMaxWidth().padding(vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+            TextButton(onClick = onBack) { Text("Volver") }
+            Spacer(Modifier.width(8.dp))
+            Text("Mis álbumes", fontSize = 22.sp, fontWeight = FontWeight.Bold)
+        }
+        Text("Selecciona fotos y vídeos directamente desde el teléfono. Los archivos originales permanecen en tu dispositivo.", color = Muted, fontSize = 12.sp, lineHeight = 18.sp)
+        Spacer(Modifier.height(18.dp))
+        Button(onClick = onAdd, modifier = Modifier.fillMaxWidth(), colors = ButtonDefaults.buttonColors(containerColor = Violet)) { Text("＋ Añadir fotos o vídeos") }
+        Spacer(Modifier.height(20.dp))
+        Text("Quién puede ver este álbum", fontWeight = FontWeight.SemiBold)
+        listOf("Privado", "Contactos", "Público").forEach { option ->
+            Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Panel).padding(horizontal = 12.dp, vertical = 5.dp), verticalAlignment = Alignment.CenterVertically) {
+                RadioButton(selected = visibility == option, onClick = { visibility = option; prefs.edit().putString("visibility", option).apply() }, colors = RadioButtonDefaults.colors(selectedColor = Violet))
+                Column(Modifier.padding(start = 6.dp)) {
+                    Text(option, fontWeight = FontWeight.Medium)
+                    Text(when (option) { "Privado" -> "Solo tú puedes ver el contenido en este dispositivo."; "Contactos" -> "Preferencia guardada; compartir aún no está conectado."; else -> "Preferencia guardada; publicación aún no está conectada." }, color = Muted, fontSize = 11.sp)
+                }
+            }
+        }
+        Spacer(Modifier.height(14.dp))
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            Text("Contenido", fontWeight = FontWeight.Bold, fontSize = 18.sp)
+            Text(media.size.toString() + " archivos", color = Muted, fontSize = 12.sp)
+        }
+        if (media.isEmpty()) {
+            Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) { EmptyState("Tu álbum está vacío", "Añade fotos o vídeos para organizarlos aquí.", "▧") }
+        } else {
+            LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp), contentPadding = PaddingValues(vertical = 12.dp)) {
+                items(media, key = { it.uri }) { item ->
+                    Card(colors = CardDefaults.cardColors(containerColor = Panel), shape = RoundedCornerShape(14.dp)) {
+                        Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Text("▧", color = Violet, fontSize = 26.sp)
+                            Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
+                                Text(item.name, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text("Acceso local guardado", color = Muted, fontSize = 11.sp)
+                            }
+                            TextButton(onClick = { onRemove(item) }) { Text("Quitar", color = Pink) }
+                        }
+                    }
+                }
+            }
+        }
+        Text("La privacidad se guarda como preferencia local. Publicación y acceso remoto aún no están implementados. Una copia descargada por otra persona no podrá borrarse desde tu dispositivo.", color = Muted, fontSize = 11.sp, lineHeight = 16.sp, modifier = Modifier.padding(bottom = 12.dp))
+    }
+}
+
+@Composable
+private fun ProfileOption(title: String, description: String, onClick: () -> Unit = {}) {
     Card(
         Modifier.fillMaxWidth().padding(bottom = 10.dp),
+        onClick = onClick,
         colors = CardDefaults.cardColors(containerColor = Panel),
         shape = RoundedCornerShape(16.dp)
     ) {
