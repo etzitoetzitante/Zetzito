@@ -190,6 +190,23 @@ private fun ZetzitoApp() {
     val directoryPrefs = remember { context.getSharedPreferences("zetzito_directory", Context.MODE_PRIVATE) }
     var directoryServerUrl by remember { mutableStateOf(directoryPrefs.getString("server_url", "") ?: "") }
     var likedPeople by remember { mutableStateOf(context.getSharedPreferences(DISCOVERY_PREFS, Context.MODE_PRIVATE).getStringSet("liked_people", emptySet())?.toSet() ?: emptySet()) }
+    LaunchedEffect(directoryServerUrl) {
+        val shouldRefreshDirectoryPresence =
+            directoryServerUrl.startsWith("https://", true) &&
+                directoryPrefs.getBoolean("publish_country", false).or(directoryPrefs.getBoolean("publish_nearby", false)) &&
+                privacyPrefs.getBoolean("profile_visible", true) &&
+                activityPrefs.getBoolean("show_activity", true)
+        if (shouldRefreshDirectoryPresence) {
+            val identity = runCatching { DeviceIdentityManager().getOrCreateIdentity() }.getOrNull()
+            if (identity != null) {
+                val client = runCatching { GlobalDirectoryClient(directoryServerUrl) }.getOrNull()
+                if (client != null) {
+                    runCatching { client.publishActivity(identity.userId, System.currentTimeMillis()) }
+                    client.close()
+                }
+            }
+        }
+    }
     var selectedAlbum by remember { mutableStateOf("private") }
     var privateMedia by remember { mutableStateOf(loadAlbumMedia(context, "private")) }
     var publicMedia by remember { mutableStateOf(loadAlbumMedia(context, "public")) }
