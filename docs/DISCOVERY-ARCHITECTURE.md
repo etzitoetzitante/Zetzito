@@ -182,3 +182,14 @@ The manager is not yet wired to the UI, signaling dispatcher, or local chat pers
 `networking/PeerIdentityAuthenticator.kt` now creates fresh 256-bit challenges bound to the signaling session and both device IDs. The responding device signs the canonical challenge fields with its Android Keystore key. The verifier checks the response against the public key and device ID obtained from the trusted discovery record, and consumes the pending challenge after successful verification. Each side must initiate and verify its own challenge for mutual authentication.
 
 This helper is not yet wired into a connection coordinator or chat UI. Until that integration exists, the app must not treat a connected WebRTC DataChannel as an authenticated conversation. It has not yet been compiled or exercised between two physical devices.
+
+
+### Coordinated peer sessions
+
+`networking/PeerConnectionCoordinator.kt` now provides the application-level orchestration for one known remote device. It connects through the authenticated WSS client, starts the signaling dispatcher, handles outgoing requests or incoming requests, accepts/rejects incoming requests, relays local SDP and ICE callbacks, and performs mutual peer-key challenge/response. Its `sendMessage` method refuses to send until both devices have verified the expected public key from discovery.
+
+This is a foundation API, not yet connected to Compose chat UI or a real global discovery directory. The caller must obtain the remote device ID and public key from a trusted discovery source, supply valid STUN/TURN servers and a deployed WSS endpoint, request user consent, and persist messages locally. The coordinator has not yet been compiled or tested on two devices.
+
+### Encrypted local conversation history
+
+`security/EncryptedLocalChatStore.kt` encrypts the local conversation JSON using AES-256-GCM with a key held by Android Keystore. The existing local chat persistence now uses this store and migrates the previous plaintext SharedPreferences payload on successful read. The encryption key is device-local; clearing app data or losing the Android Keystore key can make the encrypted history unrecoverable. This protects data at rest on the device, not messages from a compromised/unlocked device or recipient copies.
