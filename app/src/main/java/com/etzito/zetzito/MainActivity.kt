@@ -1216,7 +1216,7 @@ private fun PreferencesScreen(
         ) {
             publishCountry = it
             directoryPrefs.edit().putBoolean("publish_country", it).apply()
-            if (!it && !publishNearby) onDirectoryOptOut()
+            onDirectoryOptOut()
         }
         PrivacySwitchCard(
             "Aparecer cerca de mí",
@@ -1225,7 +1225,7 @@ private fun PreferencesScreen(
         ) {
             publishNearby = it
             directoryPrefs.edit().putBoolean("publish_nearby", it).apply()
-            if (!it && !publishCountry) onDirectoryOptOut()
+            onDirectoryOptOut()
         }
         Button(
             onClick = {
