@@ -250,7 +250,7 @@ private fun ZetzitoApp() {
                             context.getSharedPreferences(DISCOVERY_PREFS, Context.MODE_PRIVATE).edit().putStringSet("liked_people", updated).apply()
                         }
                     )
-                    AppTab.Chats -> ChatsScreen(context)
+                    AppTab.Chats -> ChatsScreen(context, blockedPeople)
                     AppTab.Profile -> {
                         if (privacyOpen) {
                             PrivacyScreen(
@@ -654,7 +654,7 @@ private fun saveLocalChats(context: Context, chats: List<LocalConversation>) {
 }
 
 @Composable
-private fun ChatsScreen(context: Context) {
+private fun ChatsScreen(context: Context, blockedPeople: Set<String>) {
     var chats by remember { mutableStateOf(loadLocalChats(context)) }
     var selectedPerson by remember { mutableStateOf<String?>(null) }
     var showNewChat by remember { mutableStateOf(false) }
@@ -679,7 +679,7 @@ private fun ChatsScreen(context: Context) {
                 Spacer(Modifier.weight(1f))
             } else {
                 LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp), contentPadding = PaddingValues(vertical = 16.dp)) {
-                    items(chats.sortedByDescending { it.messages.lastOrNull()?.time ?: 0L }, key = { it.person }) { chat ->
+                    items(chats.filterNot { it.person in blockedPeople }.sortedByDescending { it.messages.lastOrNull()?.time ?: 0L }, key = { it.person }) { chat ->
                         Card(Modifier.fillMaxWidth().clickable { selectedPerson = chat.person },
                             colors = CardDefaults.cardColors(containerColor = Panel), shape = RoundedCornerShape(16.dp)) {
                             Row(Modifier.fillMaxWidth().padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -736,19 +736,19 @@ private fun ChatsScreen(context: Context) {
                 }
             }
             Row(Modifier.fillMaxWidth().background(Panel).padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
-                OutlinedTextField(value = draft, onValueChange = { draft = it }, modifier = Modifier.weight(1f),
+                OutlinedTextField(value = draft, onValueChange = { draft = it.take(8192) }, modifier = Modifier.weight(1f),
                     placeholder = { Text("Escribe un mensaje…") }, maxLines = 4, shape = RoundedCornerShape(22.dp))
                 Spacer(Modifier.width(8.dp))
                 Button(onClick = {
                     val body = draft.trim()
                     val target = selectedPerson
-                    if (body.isNotEmpty() && target != null) {
+                    if (body.isNotEmpty() && body.length <= 8192 && target != null && target !in blockedPeople) {
                         val existing = chats.firstOrNull { it.person == target } ?: LocalConversation(target, emptyList())
                         val updated = existing.copy(messages = existing.messages + LocalChatMessage(body, true, System.currentTimeMillis()))
                         persist(chats.filterNot { it.person == target } + updated)
                         draft = ""
                     }
-                }, enabled = draft.isNotBlank(), colors = ButtonDefaults.buttonColors(containerColor = Violet)) { Text("Enviar") }
+                }, enabled = draft.isNotBlank() && draft.length <= 8192 && selectedPerson !in blockedPeople, colors = ButtonDefaults.buttonColors(containerColor = Violet)) { Text("Enviar") }
             }
         }
     }
