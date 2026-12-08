@@ -471,6 +471,9 @@ private fun DiscoverScreen(
     var selectedIdentity by remember { mutableStateOf("all") }
     var maxDistance by remember { mutableFloatStateOf(25f) }
     var selectedPerson by remember { mutableStateOf<SamplePerson?>(null) }
+    var reportTarget by remember { mutableStateOf<PublicDiscoveryProfile?>(null) }
+    var reportReason by remember { mutableStateOf("HARASSMENT") }
+    var reportStatus by remember { mutableStateOf("") }
     val identities = listOf(
         "all" to stringResource(R.string.filter_all),
         "Hombre gay" to stringResource(R.string.identity_gay_man),
@@ -590,10 +593,14 @@ private fun DiscoverScreen(
                         onView = { selectedPerson = cardPerson },
                         onLike = { onLike(cardPerson) }
                     )
-                    TextButton(
-                        onClick = { onBlock(remote.userId, remote.displayName) },
-                        modifier = Modifier.align(Alignment.End)
-                    ) { Text("Bloquear perfil", color = Pink, fontSize = 11.sp) }
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                        TextButton(onClick = { reportTarget = remote; reportReason = "HARASSMENT" }) {
+                            Text("Denunciar", color = Pink, fontSize = 11.sp)
+                        }
+                        TextButton(onClick = { onBlock(remote.userId, remote.displayName) }) {
+                            Text("Bloquear perfil", color = Pink, fontSize = 11.sp)
+                        }
+                    }
                 }
             }
         }
@@ -645,6 +652,67 @@ private fun DiscoverScreen(
                     maxDistance = 25f
                 }) { Text(stringResource(R.string.clear_filters)) }
             },
+            containerColor = Panel
+        )
+    }
+    if (reportStatus.isNotBlank()) {
+        Text(
+            reportStatus,
+            color = if (reportStatus.startsWith("Denuncia enviada")) Color(0xFF8BD5A5) else Muted,
+            fontSize = 12.sp,
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 6.dp)
+        )
+    }
+    reportTarget?.let { target ->
+        AlertDialog(
+            onDismissRequest = { reportTarget = null },
+            title = { Text("Denunciar a ${target.displayName}") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text("Selecciona la causa de la denuncia:")
+                    listOf(
+                        "HARASSMENT" to "Acoso o amenazas",
+                        "SPAM" to "Spam",
+                        "UNDERAGE" to "Posible menor de edad",
+                        "IMPERSONATION" to "Suplantación de identidad",
+                        "EXPLICIT_CONTENT" to "Contenido sexual o inapropiado",
+                        "OTHER" to "Otro"
+                    ).forEach { (code, label) ->
+                        Row(
+                            Modifier.fillMaxWidth().clickable { reportReason = code }.padding(vertical = 2.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            RadioButton(selected = reportReason == code, onClick = { reportReason = code })
+                            Text(label, fontSize = 13.sp)
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    val client = directoryClient
+                    if (client == null) {
+                        reportStatus = "No se pudo enviar: configura el servidor HTTPS del directorio."
+                        reportTarget = null
+                    } else {
+                        coroutineScope.launch {
+                            reportStatus = "Enviando denuncia…"
+                            try {
+                                val emailSent = client.submitReport(target.userId, reportReason)
+                                reportStatus = if (emailSent) {
+                                    "Denuncia enviada. Se notificó al equipo de Zetzito por correo."
+                                } else {
+                                    "Denuncia recibida y guardada; el correo está pendiente de configuración."
+                                }
+                            } catch (error: Exception) {
+                                reportStatus = "No se pudo enviar la denuncia: ${error.message ?: "error desconocido"}"
+                            }
+                        }
+                        reportTarget = null
+                    }
+                }) { Text("Enviar denuncia") }
+            },
+            dismissButton = { TextButton(onClick = { reportTarget = null }) { Text("Cancelar") } },
             containerColor = Panel
         )
     }
@@ -1024,7 +1092,7 @@ private fun PrivacyScreen(
             item {
                 Divider(color = Color(0xFF51465F))
                 Text("Denunciar perfil", fontWeight = FontWeight.Bold, fontSize = 17.sp)
-                Text("Las denuncias de esta versión son registros locales de prueba; no se envían a moderación.", color = Muted, fontSize = 12.sp)
+                Text("Para denunciar usuarios reales, abre su perfil en Descubrir y pulsa Denunciar. Los perfiles de demostración solo generan registros locales.", color = Muted, fontSize = 12.sp)
                 samplePeople.forEach { person ->
                     Row(Modifier.fillMaxWidth().padding(vertical = 3.dp), verticalAlignment = Alignment.CenterVertically) {
                         Text(person.name, modifier = Modifier.weight(1f))
