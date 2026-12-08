@@ -1227,6 +1227,7 @@ private fun PreferencesScreen(
             directoryPrefs.edit().putBoolean("publish_nearby", it).apply()
             onDirectoryOptOut()
         }
+        Text("Cuando cambies cualquiera de estas opciones, se retira la ficha anterior por privacidad. Pulsa Publicar mi perfil para aplicar la nueva configuración.", color = Muted, fontSize = 11.sp, lineHeight = 16.sp)
         Button(
             onClick = {
                 if (publishNearby && ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_COARSE_LOCATION) != PackageManager.PERMISSION_GRANTED) {
