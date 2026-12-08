@@ -44,6 +44,12 @@ private data class DirectoryProfile(
 
 
 private val directoryReports = ConcurrentLinkedDeque<JsonObject>()
+private val directoryAdminIds: Set<String> = System.getenv("ZETZITO_ADMIN_USER_IDS")
+    .orEmpty().split(",").map { it.trim().lowercase() }
+    .filter { it.matches(Regex("^[a-f0-9]{64}$")) }.toSet()
+
+private fun isDirectoryAdmin(userId: String): Boolean = userId in directoryAdminIds
+
 private val directoryStateLock = Any()
 private val directoryStateFile = File(System.getenv("ZETZITO_DATA_DIR") ?: "data", "directory-state.json")
 
@@ -258,6 +264,62 @@ fun Route.directoryRoutes() {
                 put("emailSent", emailSent)
             }
             call.respondText(response.toString(), contentType = io.ktor.http.ContentType.Application.Json)
+        }
+
+
+        // Moderator endpoints: access is granted only to device identities listed
+        // in the server-side ZETZITO_ADMIN_USER_IDS environment variable.
+        get("/admin/reports") {
+            val status = call.request.queryParameters["status"]?.uppercase() ?: "PENDING"
+            if (status !in setOf("PENDING", "REVIEWED", "DISMISSED", "ALL")) {
+                return@get call.respondText("Invalid status", status = io.ktor.http.HttpStatusCode.BadRequest)
+            }
+            val auth = authenticateDirectoryRequest(call, "GET", "/v1/directory/admin/reports?status=$status", "") ?: return@get
+            if (!isDirectoryAdmin(auth.first)) {
+                return@get call.respondText("Administrator access required", status = io.ktor.http.HttpStatusCode.Forbidden)
+            }
+            val reports = directoryReports.toList().asReversed()
+                .filter { status == "ALL" || (it["status"]?.jsonPrimitive?.contentOrNull ?: "PENDING") == status }
+                .take(200)
+            call.respondText(JsonArray(reports).toString(), contentType = io.ktor.http.ContentType.Application.Json)
+        }
+
+        post("/admin/reports/{reportId}/review") {
+            val raw = call.receiveText()
+            if (raw.length > 2048) return@post call.respondText("Payload too large", status = io.ktor.http.HttpStatusCode.PayloadTooLarge)
+            val reportId = call.parameters["reportId"] ?: return@post call.respondText("Missing report ID", status = io.ktor.http.HttpStatusCode.BadRequest)
+            if (!reportId.matches(Regex("^[A-Fa-f0-9-]{36}$"))) return@post call.respondText("Invalid report ID", status = io.ktor.http.HttpStatusCode.BadRequest)
+            val path = "/v1/directory/admin/reports/$reportId/review"
+            val auth = authenticateDirectoryRequest(call, "POST", path, raw) ?: return@post
+            if (!isDirectoryAdmin(auth.first)) {
+                return@post call.respondText("Administrator access required", status = io.ktor.http.HttpStatusCode.Forbidden)
+            }
+            val body = runCatching { Json.parseToJsonElement(raw).jsonObject }.getOrNull()
+                ?: return@post call.respondText("Invalid JSON", status = io.ktor.http.HttpStatusCode.BadRequest)
+            val resolution = body["resolution"]?.jsonPrimitive?.contentOrNull?.uppercase().orEmpty()
+            val note = body["note"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty().take(500)
+            if (resolution !in setOf("REVIEWED", "DISMISSED")) {
+                return@post call.respondText("Invalid resolution", status = io.ktor.http.HttpStatusCode.BadRequest)
+            }
+            val existing = directoryReports.firstOrNull {
+                it["reportId"]?.jsonPrimitive?.contentOrNull == reportId
+            } ?: return@post call.respondText("Report not found", status = io.ktor.http.HttpStatusCode.NotFound)
+            val updated = JsonObject(existing.toMutableMap().apply {
+                put("status", JsonPrimitive(resolution))
+                put("reviewedAt", JsonPrimitive(System.currentTimeMillis()))
+                put("moderatorUserId", JsonPrimitive(auth.first))
+                if (note.isNotBlank()) put("moderatorNote", JsonPrimitive(note))
+            })
+            synchronized(directoryStateLock) {
+                directoryReports.remove(existing)
+                directoryReports.addLast(updated)
+                persistDirectoryState()
+            }
+            call.respondText(buildJsonObject {
+                put("ok", true)
+                put("reportId", reportId)
+                put("status", resolution)
+            }.toString(), contentType = io.ktor.http.ContentType.Application.Json)
         }
 
         get("/country") {
