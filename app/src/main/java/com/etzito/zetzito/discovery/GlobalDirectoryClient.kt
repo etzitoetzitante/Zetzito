@@ -130,6 +130,49 @@ class GlobalDirectoryClient(
         return JSONObject(response).optBoolean("emailSent", false)
     }
 
+
+    /**
+     * Moderator-only queue. The server checks the signed device identity against
+     * its ZETZITO_ADMIN_USER_IDS allowlist; the app cannot grant itself access.
+     */
+    suspend fun fetchModerationReports(status: String = "PENDING"): List<JSONObject> {
+        val normalized = status.uppercase()
+        require(normalized in setOf("PENDING", "REVIEWED", "DISMISSED", "ALL"))
+        val response = signedRequest(
+            HttpMethod.Get,
+            "/v1/directory/admin/reports?status=$normalized",
+            ""
+        )
+        val array = JSONArray(response)
+        return buildList {
+            for (index in 0 until array.length()) {
+                array.optJSONObject(index)?.let { add(it) }
+            }
+        }
+    }
+
+    suspend fun reviewModerationReport(
+        reportId: String,
+        resolution: String,
+        note: String? = null
+    ) {
+        require(reportId.matches(Regex("^[A-Fa-f0-9-]{36}$")))
+        val normalized = resolution.uppercase()
+        require(normalized in setOf("REVIEWED", "DISMISSED"))
+        val body = JSONObject()
+            .put("resolution", normalized)
+            .apply { note?.trim()?.take(500)?.takeIf { it.isNotBlank() }?.let { put("note", it) } }
+            .toString()
+        signedRequest(
+            HttpMethod.Post,
+            "/v1/directory/admin/reports/$reportId/review",
+            body
+        )
+    }
+
+    suspend fun checkAdministratorAccess(): Boolean =
+        runCatching { fetchModerationReports("ALL"); true }.getOrDefault(false)
+
     override suspend fun publishActivity(userId: String, lastActiveAtEpochMillis: Long) {
         val identity = identityManager.getOrCreateIdentity()
         require(userId == identity.userId) { "Cannot publish activity for another device" }
