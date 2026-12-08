@@ -35,6 +35,14 @@ internal object ReportEmailNotifier {
         val to = System.getenv("REPORT_EMAIL_TO")?.takeIf { it.isNotBlank() }
             ?: "etzitoetzitante@gmail.com"
         val port = System.getenv("SMTP_PORT")?.toIntOrNull() ?: 587
+        val reasonLabel = when (reason) {
+            "HARASSMENT" -> "Acoso o amenazas"
+            "SPAM" -> "Spam"
+            "UNDERAGE" -> "Posible menor de edad"
+            "IMPERSONATION" -> "Suplantación de identidad"
+            "EXPLICIT_CONTENT" -> "Contenido sexual o inapropiado"
+            else -> "Otro"
+        }
         if (port !in 1..65535) return false
 
         return runCatching {
@@ -55,7 +63,7 @@ internal object ReportEmailNotifier {
             val message = MimeMessage(session).apply {
                 setFrom(InternetAddress(from))
                 setRecipients(Message.RecipientType.TO, InternetAddress.parse(to, true))
-                subject = "[Zetzito] Nueva denuncia: ${reason}"
+                subject = "[Zetzito] Nueva denuncia: ${reasonLabel}"
                 val date = SimpleDateFormat("yyyy-MM-dd HH:mm:ss 'UTC'", Locale.ROOT).format(Date(submittedAt))
                 setText(
                     """
@@ -63,7 +71,7 @@ internal object ReportEmailNotifier {
 
                     Folio: ${reportId}
                     Fecha: ${date}
-                    Motivo: ${reason}
+                    Motivo: ${reasonLabel} (${reason})
 
                     Perfil denunciado:
                     Nombre visible: ${targetDisplayName ?: "No disponible"}
