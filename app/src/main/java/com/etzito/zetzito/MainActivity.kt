@@ -723,7 +723,7 @@ private fun ChatsScreen(context: Context, blockedPeople: Set<String>) {
                 Spacer(Modifier.width(8.dp))
                 Text(selectedPerson ?: "", fontWeight = FontWeight.Bold, fontSize = 18.sp)
             }
-            Text("Mensajes guardados solo en este dispositivo · modo local de prueba", color = Muted, fontSize = 10.sp, modifier = Modifier.fillMaxWidth().padding(10.dp))
+            Text("Historial cifrado y guardado solo en este dispositivo · modo local de prueba", color = Muted, fontSize = 10.sp, modifier = Modifier.fillMaxWidth().padding(10.dp))
             LazyColumn(Modifier.weight(1f).fillMaxWidth().padding(horizontal = 14.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp), contentPadding = PaddingValues(vertical = 12.dp)) {
                 items(currentChat?.messages ?: emptyList()) { message ->
