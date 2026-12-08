@@ -259,9 +259,11 @@ signaling server. Registering a block removes pending signaling rooms and
 prevents new signaling messages between the pair. A server cannot forcibly
 close an already-established direct WebRTC data channel; both Android
 clients must also close local peer sessions when their block state changes.
-The app-side reporting screen still stores demo reports locally; the new
-network report method is available but is not yet wired to a real remote
-profile report action.
+`PeerConnectionCoordinator.enforceBlockList()` now provides that local close
+hook, but the coordinator is not yet connected to the Compose chat UI. The
+app-side reporting screen still stores demo reports locally; the new network
+report method is available but is not yet wired to a real remote profile
+report action.
 
 Do not deploy publicly until TLS, durable storage/backup policy, a protected
 moderator workflow, distributed rate limits, privacy controls, abuse defenses,
