@@ -171,7 +171,7 @@ This class intentionally does not request camera or microphone permissions and d
 
 1. Supply valid STUN/TURN `PeerConnection.IceServer` entries (never hardcode long-lived TURN credentials).
 2. Bind `Listener` callbacks to the authenticated signaling session and relay SDP/ICE messages only to the authorized peer/session.
-3. Verify the remote device's signed challenge against the public key already trusted from discovery before allowing chat messages.
+3. Use `PeerIdentityAuthenticator` in both directions and require successful peer verification before enabling chat messages.
 4. The peer manager queues remote ICE candidates that arrive before the remote SDP has been set.
 5. Persist received chat messages locally and enforce blocking, consent, rate limits, and message-size policy at the application layer.
 
