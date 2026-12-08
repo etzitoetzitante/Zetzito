@@ -224,7 +224,7 @@ private fun ZetzitoApp() {
                             context.getSharedPreferences(DISCOVERY_PREFS, Context.MODE_PRIVATE).edit().putStringSet("liked_people", updated).apply()
                         }
                     )
-                    AppTab.Chats -> ChatsScreen()
+                    AppTab.Chats -> ChatsScreen(context)
                     AppTab.Profile -> {
                         if (managingAlbums) {
                             AlbumScreen(
@@ -531,21 +531,139 @@ private fun LikesScreen(people: List<SamplePerson>, onUnlike: (SamplePerson) -> 
     }
 }
 
-@Composable
-private fun ChatsScreen() {
-    Column(Modifier.fillMaxSize().padding(20.dp)) {
-        Text(stringResource(R.string.messages), fontSize = 28.sp, fontWeight = FontWeight.Bold,
-            modifier = Modifier.padding(top = 18.dp, bottom = 6.dp))
-        Text(stringResource(R.string.chats_local_notice), color = Muted, fontSize = 13.sp)
-        Spacer(Modifier.height(24.dp))
-        EmptyState(
-            stringResource(R.string.chats_empty_title),
-            stringResource(R.string.chats_empty_message),
-            "▤"
-        )
-    }
+private data class LocalChatMessage(val text: String, val fromMe: Boolean, val time: Long)
+private data class LocalConversation(val person: String, val messages: List<LocalChatMessage>)
+private const val CHAT_PREFS = "zetzito_local_chats"
+private const val CHAT_DATA_KEY = "conversations_json"
+
+private fun loadLocalChats(context: Context): List<LocalConversation> {
+    val raw = context.getSharedPreferences(CHAT_PREFS, Context.MODE_PRIVATE).getString(CHAT_DATA_KEY, "[]") ?: "[]"
+    return try {
+        val array = org.json.JSONArray(raw)
+        (0 until array.length()).mapNotNull { i ->
+            val item = array.optJSONObject(i) ?: return@mapNotNull null
+            val data = item.optJSONArray("messages") ?: org.json.JSONArray()
+            val messages = (0 until data.length()).mapNotNull { j ->
+                val msg = data.optJSONObject(j) ?: return@mapNotNull null
+                LocalChatMessage(msg.optString("text"), msg.optBoolean("fromMe"), msg.optLong("time"))
+            }
+            LocalConversation(item.optString("person"), messages)
+        }.filter { it.person.isNotBlank() }
+    } catch (_: Exception) { emptyList() }
 }
 
+private fun saveLocalChats(context: Context, chats: List<LocalConversation>) {
+    val array = org.json.JSONArray()
+    chats.forEach { chat ->
+        val messages = org.json.JSONArray()
+        chat.messages.forEach { message ->
+            messages.put(org.json.JSONObject().put("text", message.text).put("fromMe", message.fromMe).put("time", message.time))
+        }
+        array.put(org.json.JSONObject().put("person", chat.person).put("messages", messages))
+    }
+    context.getSharedPreferences(CHAT_PREFS, Context.MODE_PRIVATE).edit().putString(CHAT_DATA_KEY, array.toString()).apply()
+}
+
+@Composable
+private fun ChatsScreen(context: Context) {
+    var chats by remember { mutableStateOf(loadLocalChats(context)) }
+    var selectedPerson by remember { mutableStateOf<String?>(null) }
+    var showNewChat by remember { mutableStateOf(false) }
+    var draft by remember { mutableStateOf("") }
+    val currentChat = chats.firstOrNull { it.person == selectedPerson }
+    fun persist(updated: List<LocalConversation>) {
+        chats = updated
+        saveLocalChats(context, updated)
+    }
+
+    if (selectedPerson == null) {
+        Column(Modifier.fillMaxSize().padding(horizontal = 20.dp)) {
+            Row(Modifier.fillMaxWidth().padding(top = 20.dp, bottom = 8.dp),
+                horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                Text(stringResource(R.string.messages), fontSize = 28.sp, fontWeight = FontWeight.Bold)
+                Button(onClick = { showNewChat = true }, colors = ButtonDefaults.buttonColors(containerColor = Violet)) { Text("Nuevo chat") }
+            }
+            Text(stringResource(R.string.chats_local_notice), color = Muted, fontSize = 12.sp)
+            if (chats.isEmpty()) {
+                Spacer(Modifier.weight(1f))
+                EmptyState("Todavía no hay conversaciones", "Inicia un chat de prueba. Los mensajes se guardarán únicamente en este teléfono.", "▤")
+                Spacer(Modifier.weight(1f))
+            } else {
+                LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp), contentPadding = PaddingValues(vertical = 16.dp)) {
+                    items(chats.sortedByDescending { it.messages.lastOrNull()?.time ?: 0L }, key = { it.person }) { chat ->
+                        Card(Modifier.fillMaxWidth().clickable { selectedPerson = chat.person },
+                            colors = CardDefaults.cardColors(containerColor = Panel), shape = RoundedCornerShape(16.dp)) {
+                            Row(Modifier.fillMaxWidth().padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Box(Modifier.size(48.dp).clip(CircleShape).background(Violet), contentAlignment = Alignment.Center) {
+                                    Text(chat.person.take(1).uppercase(), color = Ink, fontWeight = FontWeight.Bold, fontSize = 20.sp)
+                                }
+                                Spacer(Modifier.width(12.dp))
+                                Column(Modifier.weight(1f)) {
+                                    Text(chat.person, fontWeight = FontWeight.Bold)
+                                    Text(chat.messages.lastOrNull()?.text ?: "Conversación nueva", color = Muted, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                }
+                                Text("›", color = Violet, fontSize = 24.sp)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        if (showNewChat) {
+            AlertDialog(onDismissRequest = { showNewChat = false }, title = { Text("Iniciar conversación") },
+                text = {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text("Perfiles de demostración", color = Muted, fontSize = 12.sp)
+                        samplePeople.forEach { person ->
+                            TextButton(onClick = {
+                                if (chats.none { it.person == person.name }) persist(chats + LocalConversation(person.name, emptyList()))
+                                selectedPerson = person.name
+                                showNewChat = false
+                            }, modifier = Modifier.fillMaxWidth()) {
+                                Text("${person.name}, ${person.age}", modifier = Modifier.fillMaxWidth())
+                            }
+                        }
+                    }
+                },
+                confirmButton = { TextButton(onClick = { showNewChat = false }) { Text("Cerrar") } }, containerColor = Panel)
+        }
+    } else {
+        Column(Modifier.fillMaxSize()) {
+            Row(Modifier.fillMaxWidth().background(Panel).padding(horizontal = 12.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                TextButton(onClick = { selectedPerson = null; draft = "" }) { Text("‹ Volver") }
+                Spacer(Modifier.width(8.dp))
+                Text(selectedPerson ?: "", fontWeight = FontWeight.Bold, fontSize = 18.sp)
+            }
+            Text("Mensajes guardados solo en este dispositivo · modo local de prueba", color = Muted, fontSize = 10.sp, modifier = Modifier.fillMaxWidth().padding(10.dp))
+            LazyColumn(Modifier.weight(1f).fillMaxWidth().padding(horizontal = 14.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp), contentPadding = PaddingValues(vertical = 12.dp)) {
+                items(currentChat?.messages ?: emptyList()) { message ->
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = if (message.fromMe) Arrangement.End else Arrangement.Start) {
+                        Box(Modifier.widthIn(max = 290.dp).clip(RoundedCornerShape(16.dp))
+                            .background(if (message.fromMe) Color(0xFF493568) else Panel).padding(horizontal = 14.dp, vertical = 10.dp)) {
+                            Text(message.text, color = Color.White)
+                        }
+                    }
+                }
+            }
+            Row(Modifier.fillMaxWidth().background(Panel).padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                OutlinedTextField(value = draft, onValueChange = { draft = it }, modifier = Modifier.weight(1f),
+                    placeholder = { Text("Escribe un mensaje…") }, maxLines = 4, shape = RoundedCornerShape(22.dp))
+                Spacer(Modifier.width(8.dp))
+                Button(onClick = {
+                    val body = draft.trim()
+                    val target = selectedPerson
+                    if (body.isNotEmpty() && target != null) {
+                        val existing = chats.firstOrNull { it.person == target } ?: LocalConversation(target, emptyList())
+                        val updated = existing.copy(messages = existing.messages + LocalChatMessage(body, true, System.currentTimeMillis()))
+                        persist(chats.filterNot { it.person == target } + updated)
+                        draft = ""
+                    }
+                }, enabled = draft.isNotBlank(), colors = ButtonDefaults.buttonColors(containerColor = Violet)) { Text("Enviar") }
+            }
+        }
+    }
+}
 @Composable
 private fun ProfileScreen(profile: UserProfile, onEdit: () -> Unit, onAlbums: () -> Unit, onPreferences: () -> Unit) {
     Column(
