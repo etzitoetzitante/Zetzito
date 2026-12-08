@@ -272,6 +272,39 @@ and server have not yet been compiled together or tested against a deployed
 HTTPS endpoint.
 
 
+## Safety report email notifications
+
+Real directory profiles expose a **Denunciar** action in their discovery
+card. The reporter selects a reason and the Android client submits the target
+device ID and reason to the authenticated `POST /v1/directory/report` route.
+The server saves the report first, then attempts to send a plain-text email to
+`etzitoetzitante@gmail.com`. The notification includes a report folio, date,
+reason, target profile name/age/country when available, pseudonymous device
+IDs, and optional details. It does not include exact location, private
+albums, or chat contents.
+
+SMTP configuration is read only from the server environment:
+
+- `SMTP_HOST` — SMTP hostname (Gmail: `smtp.gmail.com`)
+- `SMTP_PORT` — `587` for STARTTLS or `465` for implicit TLS
+- `SMTP_USERNAME` — SMTP account username
+- `SMTP_PASSWORD` — provider password or app password
+- `SMTP_FROM` — optional sender address; defaults to SMTP username
+- `REPORT_EMAIL_TO` — optional recipient override; defaults to
+  `etzitoetzitante@gmail.com`
+
+For Gmail SMTP, use an app password from an account with two-step
+verification enabled; never use or commit the normal account password.
+Configure these as private environment variables/secrets on the server host.
+Never put SMTP credentials in GitHub source, Android resources, or the APK.
+
+The API response contains `emailSent`. If SMTP is not configured or the
+provider is unavailable, the report remains saved as `PENDING` and the
+Android UI tells the reporter email delivery is pending. This first version
+attempts delivery during the request; it has no durable email retry queue or
+moderator dashboard. A successful SMTP send means the provider accepted the
+message, not a guarantee it reached the inbox rather than spam.
+
 ## Android Discover UI integration
 
 The Android app now has a first UI integration for the directory:
