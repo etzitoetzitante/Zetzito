@@ -74,6 +74,7 @@ private data class UserProfile(
 private const val PROFILE_PREFS = "zetzito_profile"
 private const val ALBUM_PREFS = "zetzito_albums"
 private const val DISCOVERY_PREFS = "zetzito_discovery"
+private const val ACTIVITY_PREFS = "zetzito_activity"
 private data class AlbumMedia(val uri: String, val name: String)
 private fun loadAlbumMedia(context: Context, album: String): List<AlbumMedia> {
     val prefs = context.getSharedPreferences(ALBUM_PREFS, Context.MODE_PRIVATE)
@@ -158,6 +159,15 @@ private fun ZetzitoApp() {
     var managingAlbums by remember { mutableStateOf(false) }
     var preferencesOpen by remember { mutableStateOf(false) }
     var privacyOpen by remember { mutableStateOf(false) }
+    val activityPrefs = remember { context.getSharedPreferences(ACTIVITY_PREFS, Context.MODE_PRIVATE) }
+    var lastActive by remember { mutableLongStateOf(activityPrefs.getLong("last_active", 0L)) }
+    var showActivityStatus by remember { mutableStateOf(activityPrefs.getBoolean("show_activity", true)) }
+    var notifyLikes by remember { mutableStateOf(activityPrefs.getBoolean("notify_likes", true)) }
+    var notifyMessages by remember { mutableStateOf(activityPrefs.getBoolean("notify_messages", true)) }
+    LaunchedEffect(Unit) {
+        lastActive = System.currentTimeMillis()
+        activityPrefs.edit().putLong("last_active", lastActive).apply()
+    }
     val privacyPrefs = remember { context.getSharedPreferences("zetzito_privacy", Context.MODE_PRIVATE) }
     var blockedPeople by remember { mutableStateOf(privacyPrefs.getStringSet("blocked_people", emptySet())?.toSet() ?: emptySet()) }
     var profileVisible by remember { mutableStateOf(privacyPrefs.getBoolean("profile_visible", true)) }
@@ -292,7 +302,25 @@ private fun ZetzitoApp() {
                                 onBack = { managingAlbums = false }
                             )
                         } else if (preferencesOpen) {
-                            PreferencesScreen(onBack = { preferencesOpen = false })
+                            PreferencesScreen(
+                                onBack = { preferencesOpen = false },
+                                lastActive = lastActive,
+                                showActivityStatus = showActivityStatus,
+                                notifyLikes = notifyLikes,
+                                notifyMessages = notifyMessages,
+                                onShowActivityChange = {
+                                    showActivityStatus = it
+                                    activityPrefs.edit().putBoolean("show_activity", it).apply()
+                                },
+                                onNotifyLikesChange = {
+                                    notifyLikes = it
+                                    activityPrefs.edit().putBoolean("notify_likes", it).apply()
+                                },
+                                onNotifyMessagesChange = {
+                                    notifyMessages = it
+                                    activityPrefs.edit().putBoolean("notify_messages", it).apply()
+                                }
+                            )
                         } else if (editingProfile) {
                             EditProfileScreen(
                                 initialProfile = profile,
@@ -883,7 +911,16 @@ private fun ProfileScreen(profile: UserProfile, onEdit: () -> Unit, onAlbums: ()
 }
 
 @Composable
-private fun PreferencesScreen(onBack: () -> Unit) {
+private fun PreferencesScreen(
+    onBack: () -> Unit,
+    lastActive: Long,
+    showActivityStatus: Boolean,
+    notifyLikes: Boolean,
+    notifyMessages: Boolean,
+    onShowActivityChange: (Boolean) -> Unit,
+    onNotifyLikesChange: (Boolean) -> Unit,
+    onNotifyMessagesChange: (Boolean) -> Unit
+) {
     val currentTag = AppCompatDelegate.getApplicationLocales().toLanguageTags()
     val selectedTag = currentTag
     val languages = listOf(
@@ -923,6 +960,23 @@ private fun PreferencesScreen(onBack: () -> Unit) {
         }
         Spacer(Modifier.height(12.dp))
         Text(stringResource(R.string.language_restart_note), color = Muted, fontSize = 11.sp)
+        Spacer(Modifier.height(24.dp))
+        HorizontalDivider(color = Panel)
+        Spacer(Modifier.height(18.dp))
+        Text("Actividad", fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
+        Text(
+            if (lastActive > 0L) "Última actividad registrada: " + java.text.DateFormat.getDateTimeInstance().format(java.util.Date(lastActive))
+            else "Todavía no hay actividad registrada.",
+            color = Muted, fontSize = 12.sp
+        )
+        Text("Este registro se guarda únicamente en tu teléfono. Todavía no se comparte con otros usuarios.", color = Muted, fontSize = 11.sp)
+        PrivacySwitchCard("Mostrar mi actividad", "Preferencia para mostrar cuándo estuviste activo al conectar el descubrimiento.", showActivityStatus, onShowActivityChange)
+        Spacer(Modifier.height(12.dp))
+        Text("Notificaciones", fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
+        Text("Configura qué avisos te gustaría recibir cuando estén disponibles las conexiones reales.", color = Muted, fontSize = 12.sp)
+        PrivacySwitchCard("Likes", "Avisos cuando alguien indique que le gustas.", notifyLikes, onNotifyLikesChange)
+        PrivacySwitchCard("Mensajes", "Avisos cuando recibas un mensaje nuevo.", notifyMessages, onNotifyMessagesChange)
+        Text("Estos interruptores guardan tus preferencias; las notificaciones reales y los avisos en segundo plano todavía no están conectados.", color = Muted, fontSize = 11.sp)
     }
 }
 
