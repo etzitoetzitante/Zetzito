@@ -339,7 +339,13 @@ private fun allowDirectoryRequest(userId: String, now: Long): Boolean {
 }
 
 private fun pruneDirectory(now: Long) {
-    directoryProfiles.entries.removeIf { now - it.value.lastActiveAt >= DIRECTORY_WINDOW_MS || now < it.value.lastActiveAt }
+    val profilesRemoved = directoryProfiles.entries.removeIf {
+        now - it.value.lastActiveAt >= DIRECTORY_WINDOW_MS || now < it.value.lastActiveAt
+    }
+    val reportsRemoved = directoryReports.removeIf {
+        now - (it["submittedAt"]?.jsonPrimitive?.longOrNull ?: 0L) >= 180L * 24 * 60 * 60 * 1000
+    }
+    if (profilesRemoved || reportsRemoved) persistDirectoryState()
 }
 
 private fun DirectoryProfile.toJson(now: Long, distanceKm: Int?): JsonObject = buildJsonObject {
