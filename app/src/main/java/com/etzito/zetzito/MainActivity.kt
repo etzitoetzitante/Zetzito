@@ -278,8 +278,6 @@ private fun ZetzitoApp() {
                         likedPeople = likedPeople,
                         blockedPeople = blockedPeople,
                         directoryServerUrl = directoryServerUrl,
-                        profileVisible = profileVisible,
-                        showActivityStatus = showActivityStatus,
                         onBlock = { userId, displayName ->
                             blockedPeople = blockedPeople + userId + displayName
                             privacyPrefs.edit().putStringSet("blocked_people", blockedPeople).apply()
@@ -416,8 +414,6 @@ private fun DiscoverScreen(
     likedPeople: Set<String>,
     blockedPeople: Set<String>,
     directoryServerUrl: String,
-    profileVisible: Boolean,
-    showActivityStatus: Boolean,
     onBlock: (String, String) -> Unit,
     onLike: (SamplePerson) -> Unit
 ) {
@@ -475,10 +471,6 @@ private fun DiscoverScreen(
         val client = directoryClient
         if (client == null) {
             directoryStatus = "Configura una dirección HTTPS válida del directorio en Perfil > Preferencias."
-            return
-        }
-        if (!profileVisible || !showActivityStatus) {
-            directoryStatus = "Activa la visibilidad del perfil y mostrar mi actividad en Privacidad y Preferencias para usar el directorio."
             return
         }
         directoryMode = mode
