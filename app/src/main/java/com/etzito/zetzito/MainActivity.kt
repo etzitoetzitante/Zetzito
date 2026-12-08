@@ -44,6 +44,7 @@ import android.widget.ImageView
 import android.widget.VideoView
 import android.media.MediaMetadataRetriever
 import com.etzito.zetzito.security.DeviceIdentityManager
+import com.etzito.zetzito.security.EncryptedLocalChatStore
 import com.etzito.zetzito.discovery.NsdLocalDiscoveryDataSource
 import com.etzito.zetzito.discovery.PublicDiscoveryProfile
 import com.etzito.zetzito.discovery.PresenceState
@@ -616,10 +617,13 @@ private const val CHAT_PREFS = "zetzito_local_chats"
 private const val CHAT_DATA_KEY = "conversations_json"
 
 private fun loadLocalChats(context: Context): List<LocalConversation> {
-    val raw = context.getSharedPreferences(CHAT_PREFS, Context.MODE_PRIVATE).getString(CHAT_DATA_KEY, "[]") ?: "[]"
+    val legacyPrefs = context.getSharedPreferences(CHAT_PREFS, Context.MODE_PRIVATE)
+    val secureStore = EncryptedLocalChatStore(context)
     return try {
+        val encryptedRaw = secureStore.read()
+        val raw = encryptedRaw ?: (legacyPrefs.getString(CHAT_DATA_KEY, "[]") ?: "[]")
         val array = org.json.JSONArray(raw)
-        (0 until array.length()).mapNotNull { i ->
+        val conversations = (0 until array.length()).mapNotNull { i ->
             val item = array.optJSONObject(i) ?: return@mapNotNull null
             val data = item.optJSONArray("messages") ?: org.json.JSONArray()
             val messages = (0 until data.length()).mapNotNull { j ->
@@ -628,6 +632,11 @@ private fun loadLocalChats(context: Context): List<LocalConversation> {
             }
             LocalConversation(item.optString("person"), messages)
         }.filter { it.person.isNotBlank() }
+        if (encryptedRaw == null && legacyPrefs.contains(CHAT_DATA_KEY)) {
+            secureStore.write(raw)
+            legacyPrefs.edit().remove(CHAT_DATA_KEY).apply()
+        }
+        conversations
     } catch (_: Exception) { emptyList() }
 }
 
@@ -640,7 +649,8 @@ private fun saveLocalChats(context: Context, chats: List<LocalConversation>) {
         }
         array.put(org.json.JSONObject().put("person", chat.person).put("messages", messages))
     }
-    context.getSharedPreferences(CHAT_PREFS, Context.MODE_PRIVATE).edit().putString(CHAT_DATA_KEY, array.toString()).apply()
+    EncryptedLocalChatStore(context).write(array.toString())
+    context.getSharedPreferences(CHAT_PREFS, Context.MODE_PRIVATE).edit().remove(CHAT_DATA_KEY).apply()
 }
 
 @Composable
