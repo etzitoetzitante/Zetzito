@@ -54,7 +54,7 @@ fun Route.directoryRoutes() {
                 (geohash != null && !geohash.matches(Regex("^[0123456789bcdefghjkmnpqrstuvwxyz]{4}$")))) {
                 return@post call.respondText("Invalid public profile", status = io.ktor.http.HttpStatusCode.BadRequest)
             }
-            if (directoryProfiles.size > 100_000 && auth.first !in directoryProfiles) {
+            if (directoryProfiles.size > 100_000 && !directoryProfiles.containsKey(auth.first)) {
                 return@post call.respondText("Directory capacity reached", status = io.ktor.http.HttpStatusCode.ServiceUnavailable)
             }
             directoryProfiles[auth.first] = DirectoryProfile(
