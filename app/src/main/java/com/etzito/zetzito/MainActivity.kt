@@ -157,6 +157,12 @@ private fun ZetzitoApp() {
     var editingProfile by remember { mutableStateOf(false) }
     var managingAlbums by remember { mutableStateOf(false) }
     var preferencesOpen by remember { mutableStateOf(false) }
+    var privacyOpen by remember { mutableStateOf(false) }
+    val privacyPrefs = remember { context.getSharedPreferences("zetzito_privacy", Context.MODE_PRIVATE) }
+    var blockedPeople by remember { mutableStateOf(privacyPrefs.getStringSet("blocked_people", emptySet())?.toSet() ?: emptySet()) }
+    var profileVisible by remember { mutableStateOf(privacyPrefs.getBoolean("profile_visible", true)) }
+    var allowMessages by remember { mutableStateOf(privacyPrefs.getBoolean("allow_messages", true)) }
+    var showDistance by remember { mutableStateOf(privacyPrefs.getBoolean("show_distance", false)) }
     var likedPeople by remember { mutableStateOf(context.getSharedPreferences(DISCOVERY_PREFS, Context.MODE_PRIVATE).getStringSet("liked_people", emptySet())?.toSet() ?: emptySet()) }
     var selectedAlbum by remember { mutableStateOf("private") }
     var privateMedia by remember { mutableStateOf(loadAlbumMedia(context, "private")) }
@@ -198,6 +204,7 @@ private fun ZetzitoApp() {
                                 editingProfile = false
                                 managingAlbums = false
                                 preferencesOpen = false
+                                privacyOpen = false
                             },
                             icon = { Text(tab.symbol, fontSize = 23.sp) },
                             label = { Text(stringResource(when (tab) { AppTab.Discover -> R.string.tab_discover; AppTab.Likes -> R.string.tab_likes; AppTab.Chats -> R.string.tab_chats; AppTab.Profile -> R.string.tab_profile })) }
@@ -210,6 +217,7 @@ private fun ZetzitoApp() {
                 when (selectedTab) {
                     AppTab.Discover -> DiscoverScreen(
                         likedPeople = likedPeople,
+                        blockedPeople = blockedPeople,
                         onLike = { person ->
                             val updated = if (person.name in likedPeople) likedPeople - person.name else likedPeople + person.name
                             likedPeople = updated
@@ -217,7 +225,7 @@ private fun ZetzitoApp() {
                         }
                     )
                     AppTab.Likes -> LikesScreen(
-                        people = samplePeople.filter { it.name in likedPeople },
+                        people = samplePeople.filter { it.name in likedPeople && it.name !in blockedPeople },
                         onUnlike = { person ->
                             val updated = likedPeople - person.name
                             likedPeople = updated
@@ -226,7 +234,43 @@ private fun ZetzitoApp() {
                     )
                     AppTab.Chats -> ChatsScreen(context)
                     AppTab.Profile -> {
-                        if (managingAlbums) {
+                        if (privacyOpen) {
+                            PrivacyScreen(
+                                blockedPeople = blockedPeople,
+                                profileVisible = profileVisible,
+                                allowMessages = allowMessages,
+                                showDistance = showDistance,
+                                onBack = { privacyOpen = false },
+                                onProfileVisibleChange = {
+                                    profileVisible = it
+                                    privacyPrefs.edit().putBoolean("profile_visible", it).apply()
+                                },
+                                onAllowMessagesChange = {
+                                    allowMessages = it
+                                    privacyPrefs.edit().putBoolean("allow_messages", it).apply()
+                                },
+                                onShowDistanceChange = {
+                                    showDistance = it
+                                    privacyPrefs.edit().putBoolean("show_distance", it).apply()
+                                },
+                                onBlock = { person ->
+                                    blockedPeople = blockedPeople + person
+                                    privacyPrefs.edit().putStringSet("blocked_people", blockedPeople).apply()
+                                    likedPeople = likedPeople - person
+                                    context.getSharedPreferences(DISCOVERY_PREFS, Context.MODE_PRIVATE)
+                                        .edit().putStringSet("liked_people", likedPeople).apply()
+                                },
+                                onUnblock = { person ->
+                                    blockedPeople = blockedPeople - person
+                                    privacyPrefs.edit().putStringSet("blocked_people", blockedPeople).apply()
+                                },
+                                onReport = { person, reason ->
+                                    val reports = privacyPrefs.getStringSet("local_reports", emptySet())?.toMutableSet() ?: mutableSetOf()
+                                    reports.add(person + "|" + reason + "|" + System.currentTimeMillis())
+                                    privacyPrefs.edit().putStringSet("local_reports", reports).apply()
+                                }
+                            )
+                        } else if (managingAlbums) {
                             AlbumScreen(
                                 privateMedia = privateMedia,
                                 publicMedia = publicMedia,
@@ -260,7 +304,7 @@ private fun ZetzitoApp() {
                                 }
                             )
                         } else {
-                            ProfileScreen(profile = profile, onEdit = { editingProfile = true }, onAlbums = { managingAlbums = true }, onPreferences = { preferencesOpen = true })
+                            ProfileScreen(profile = profile, onEdit = { editingProfile = true }, onAlbums = { managingAlbums = true }, onPreferences = { preferencesOpen = true }, onPrivacy = { privacyOpen = true })
                         }
                     }
                 }
@@ -270,7 +314,7 @@ private fun ZetzitoApp() {
 }
 
 @Composable
-private fun DiscoverScreen(likedPeople: Set<String>, onLike: (SamplePerson) -> Unit) {
+private fun DiscoverScreen(likedPeople: Set<String>, blockedPeople: Set<String>, onLike: (SamplePerson) -> Unit) {
     var showFilters by remember { mutableStateOf(false) }
     var selectedIdentity by remember { mutableStateOf("all") }
     var maxDistance by remember { mutableFloatStateOf(25f) }
@@ -281,7 +325,7 @@ private fun DiscoverScreen(likedPeople: Set<String>, onLike: (SamplePerson) -> U
         "Persona trans" to stringResource(R.string.identity_trans_person),
         "Hombre bisexual" to stringResource(R.string.identity_bisexual_man)
     )
-    val filteredPeople = samplePeople.filter { person ->
+    val filteredPeople = samplePeople.filter { person -> person.name !in blockedPeople &&
         (selectedIdentity == "all" || person.identity == selectedIdentity) &&
             (person.distance.filter { it.isDigit() }.toIntOrNull() ?: 0) <= maxDistance.toInt()
     }
@@ -665,7 +709,130 @@ private fun ChatsScreen(context: Context) {
     }
 }
 @Composable
-private fun ProfileScreen(profile: UserProfile, onEdit: () -> Unit, onAlbums: () -> Unit, onPreferences: () -> Unit) {
+private fun PrivacyScreen(
+    blockedPeople: Set<String>,
+    profileVisible: Boolean,
+    allowMessages: Boolean,
+    showDistance: Boolean,
+    onBack: () -> Unit,
+    onProfileVisibleChange: (Boolean) -> Unit,
+    onAllowMessagesChange: (Boolean) -> Unit,
+    onShowDistanceChange: (Boolean) -> Unit,
+    onBlock: (String) -> Unit,
+    onUnblock: (String) -> Unit,
+    onReport: (String, String) -> Unit
+) {
+    var selectedReportPerson by remember { mutableStateOf<String?>(null) }
+    var reportReason by remember { mutableStateOf("Contenido inapropiado") }
+    var selectedBlockPerson by remember { mutableStateOf("Alex") }
+    val reportReasons = listOf("Contenido inapropiado", "Acoso o amenazas", "Suplantación de identidad", "Perfil falso", "Otro")
+    Column(Modifier.fillMaxSize().padding(horizontal = 20.dp)) {
+        Row(Modifier.fillMaxWidth().padding(vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+            TextButton(onClick = onBack) { Text("‹ Volver") }
+            Spacer(Modifier.width(8.dp))
+            Text("Privacidad y seguridad", fontSize = 21.sp, fontWeight = FontWeight.Bold)
+        }
+        LazyColumn(verticalArrangement = Arrangement.spacedBy(12.dp), contentPadding = PaddingValues(bottom = 24.dp)) {
+            item {
+                Text("Controla tu privacidad", color = Violet, fontWeight = FontWeight.Bold, fontSize = 16.sp)
+                Text("Estos ajustes se guardan localmente en este teléfono. Su aplicación a otros usuarios requiere conectar el sistema de cuentas y presencia.", color = Muted, fontSize = 12.sp)
+            }
+            item {
+                PrivacySwitchCard("Perfil visible", "Desactívalo para ocultar tu perfil cuando exista el descubrimiento conectado.", profileVisible, onProfileVisibleChange)
+                PrivacySwitchCard("Permitir mensajes", "Control para futuras solicitudes de conversación.", allowMessages, onAllowMessagesChange)
+                PrivacySwitchCard("Mostrar distancia", "Desactivado por defecto para reducir la exposición de tu ubicación.", showDistance, onShowDistanceChange)
+            }
+            item {
+                Text("Bloquear perfil de demostración", fontWeight = FontWeight.Bold, fontSize = 17.sp)
+                Text("Los perfiles bloqueados se ocultan de Descubrir y Likes en esta versión.", color = Muted, fontSize = 12.sp)
+                Spacer(Modifier.height(8.dp))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    var expanded by remember { mutableStateOf(false) }
+                    Box {
+                        OutlinedButton(onClick = { expanded = true }) { Text(selectedBlockPerson) }
+                        DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+                            samplePeople.forEach { person ->
+                                DropdownMenuItem(text = { Text(person.name) }, onClick = { selectedBlockPerson = person.name; expanded = false })
+                            }
+                        }
+                    }
+                    Spacer(Modifier.width(8.dp))
+                    Button(onClick = { onBlock(selectedBlockPerson) }, enabled = selectedBlockPerson !in blockedPeople,
+                        colors = ButtonDefaults.buttonColors(containerColor = Pink)) { Text("Bloquear") }
+                }
+            }
+            item {
+                Text("Perfiles bloqueados", fontWeight = FontWeight.Bold, fontSize = 17.sp)
+                if (blockedPeople.isEmpty()) {
+                    Text("Todavía no has bloqueado perfiles.", color = Muted, fontSize = 12.sp)
+                } else {
+                    blockedPeople.sorted().forEach { person ->
+                        Row(Modifier.fillMaxWidth().background(Panel, RoundedCornerShape(12.dp)).padding(12.dp),
+                            verticalAlignment = Alignment.CenterVertically) {
+                            Text(person, modifier = Modifier.weight(1f), fontWeight = FontWeight.SemiBold)
+                            TextButton(onClick = { onUnblock(person) }) { Text("Desbloquear", color = Violet) }
+                        }
+                    }
+                }
+            }
+            item {
+                Divider(color = Color(0xFF51465F))
+                Text("Denunciar perfil", fontWeight = FontWeight.Bold, fontSize = 17.sp)
+                Text("Las denuncias de esta versión son registros locales de prueba; no se envían a moderación.", color = Muted, fontSize = 12.sp)
+                samplePeople.forEach { person ->
+                    Row(Modifier.fillMaxWidth().padding(vertical = 3.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text(person.name, modifier = Modifier.weight(1f))
+                        TextButton(onClick = { selectedReportPerson = person.name }) { Text("Denunciar", color = Pink) }
+                    }
+                }
+            }
+            item {
+                Text("Consejos de seguridad", fontWeight = FontWeight.Bold, fontSize = 17.sp)
+                Text("• No compartas contraseñas ni datos bancarios.\n• Comparte tu ubicación exacta solo si es necesario.\n• Recuerda que una persona puede guardar archivos que reciba.\n• Bloquear en esta versión solo afecta los datos locales.", color = Muted, fontSize = 12.sp, lineHeight = 19.sp)
+            }
+        }
+    }
+    selectedReportPerson?.let { person ->
+        AlertDialog(
+            onDismissRequest = { selectedReportPerson = null },
+            title = { Text("Denunciar a $person") },
+            text = {
+                Column {
+                    Text("Selecciona el motivo:")
+                    reportReasons.forEach { reason ->
+                        Row(Modifier.fillMaxWidth().clickable { reportReason = reason }.padding(vertical = 3.dp),
+                            verticalAlignment = Alignment.CenterVertically) {
+                            RadioButton(selected = reportReason == reason, onClick = { reportReason = reason })
+                            Text(reason, fontSize = 13.sp)
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { onReport(person, reportReason); selectedReportPerson = null }) { Text("Guardar denuncia") }
+            },
+            dismissButton = { TextButton(onClick = { selectedReportPerson = null }) { Text("Cancelar") } },
+            containerColor = Panel
+        )
+    }
+}
+
+@Composable
+private fun PrivacySwitchCard(title: String, description: String, checked: Boolean, onCheckedChange: (Boolean) -> Unit) {
+    Card(Modifier.fillMaxWidth().padding(vertical = 4.dp), colors = CardDefaults.cardColors(containerColor = Panel),
+        shape = RoundedCornerShape(14.dp)) {
+        Row(Modifier.fillMaxWidth().padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text(title, fontWeight = FontWeight.SemiBold)
+                Text(description, color = Muted, fontSize = 11.sp)
+            }
+            Switch(checked = checked, onCheckedChange = onCheckedChange)
+        }
+    }
+}
+
+@Composable
+private fun ProfileScreen(profile: UserProfile, onEdit: () -> Unit, onAlbums: () -> Unit, onPreferences: () -> Unit, onPrivacy: () -> Unit) {
     Column(
         Modifier.fillMaxSize().padding(24.dp),
         horizontalAlignment = Alignment.CenterHorizontally
@@ -706,7 +873,7 @@ private fun ProfileScreen(profile: UserProfile, onEdit: () -> Unit, onAlbums: ()
         ) { Text(stringResource(R.string.edit_my_info)) }
         Spacer(Modifier.height(12.dp))
         ProfileOption(stringResource(R.string.my_albums_title), stringResource(R.string.manage_shared_photos), onClick = onAlbums)
-        ProfileOption(stringResource(R.string.privacy_security), stringResource(R.string.control_content_visibility))
+        ProfileOption(stringResource(R.string.privacy_security), stringResource(R.string.control_content_visibility), onClick = onPrivacy)
         ProfileOption(stringResource(R.string.preferences), stringResource(R.string.discovery_notifications), onClick = onPreferences)
         Spacer(Modifier.weight(1f))
         Text(stringResource(R.string.profile_local_notice),
