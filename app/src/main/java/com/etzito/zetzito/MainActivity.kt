@@ -1325,8 +1325,8 @@ private fun MediaPreviewDialog(item: AlbumMedia, isPrivate: Boolean, onDismiss: 
 @Composable
 private fun ProfileOption(title: String, description: String, onClick: () -> Unit = {}) {
     Card(
-        Modifier.fillMaxWidth().padding(bottom = 10.dp),
         onClick = onClick,
+        modifier = Modifier.fillMaxWidth().padding(bottom = 10.dp),
         colors = CardDefaults.cardColors(containerColor = Panel),
         shape = RoundedCornerShape(16.dp)
     ) {
