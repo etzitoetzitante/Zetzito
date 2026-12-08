@@ -3,7 +3,9 @@ package com.etzito.zetzito.discovery
 import android.content.Context
 import android.net.nsd.NsdManager
 import android.net.nsd.NsdServiceInfo
+import android.util.Base64
 import java.net.ServerSocket
+import java.security.MessageDigest
 import java.util.Collections
 import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.delay
@@ -172,6 +174,15 @@ class NsdLocalDiscoveryDataSource(
             val age = attribute("age")?.toIntOrNull() ?: return null
             val countryCode = attribute("country") ?: return null
             val lastActive = attribute("active")?.toLongOrNull() ?: return null
+            val publicKeyBytes = Base64.decode(
+                publicKey,
+                Base64.URL_SAFE or Base64.NO_WRAP or Base64.NO_PADDING
+            )
+            val expectedUserId = MessageDigest.getInstance("SHA-256")
+                .digest(publicKeyBytes)
+                .joinToString("") { byte -> "%02x".format(byte.toInt() and 0xff) }
+            if (!userId.equals(expectedUserId, ignoreCase = true)) return null
+            if (!PresencePolicy.isDiscoverable(lastActive, System.currentTimeMillis())) return null
 
             PublicDiscoveryProfile(
                 userId = userId,
