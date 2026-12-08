@@ -1086,6 +1086,13 @@ private fun PreferencesScreen(
     var localDiscoveryStatus by remember { mutableStateOf("El descubrimiento local está apagado hasta que lo inicies.") }
     var deviceIdentity by remember { mutableStateOf<DeviceIdentityManager.Identity?>(null) }
     var identityStatus by remember { mutableStateOf("La identidad se crea y permanece en este teléfono.") }
+    val directoryPrefs = remember { context.getSharedPreferences("zetzito_directory", Context.MODE_PRIVATE) }
+    var publishCountry by remember { mutableStateOf(directoryPrefs.getBoolean("publish_country", false)) }
+    var publishNearby by remember { mutableStateOf(directoryPrefs.getBoolean("publish_nearby", false)) }
+    var directoryPublishStatus by remember { mutableStateOf("Tu perfil no se publica hasta que actives una opción y pulses Publicar.") }
+    val directoryLocationPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        directoryPublishStatus = if (granted) "Permiso de ubicación aproximada concedido. Pulsa Publicar mi perfil otra vez." else "No se concedió ubicación; puedes publicar solo por país."
+    }
     DisposableEffect(localDiscovery) {
         onDispose { localDiscovery.close() }
     }
@@ -1155,6 +1162,88 @@ private fun PreferencesScreen(
             colors = ButtonDefaults.buttonColors(containerColor = Violet)
         ) { Text("Guardar dirección") }
         Text("No introduzcas una URL hasta que el servidor oficial de Zetzito esté desplegado y verificado. Nunca se aceptan conexiones HTTP sin cifrar.", color = Muted, fontSize = 11.sp)
+        Spacer(Modifier.height(12.dp))
+        PrivacySwitchCard(
+            "Aparecer en mi país",
+            "Permite que otros usuarios encuentren tu ficha pública por país.",
+            publishCountry
+        ) {
+            publishCountry = it
+            directoryPrefs.edit().putBoolean("publish_country", it).apply()
+        }
+        PrivacySwitchCard(
+            "Aparecer cerca de mí",
+            "Comparte una celda geográfica aproximada, nunca tus coordenadas exactas.",
+            publishNearby
+        ) {
+            publishNearby = it
+            directoryPrefs.edit().putBoolean("publish_nearby", it).apply()
+        }
+        Button(
+            onClick = {
+                if (publishNearby && ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_COARSE_LOCATION) != PackageManager.PERMISSION_GRANTED) {
+                    directoryLocationPermission.launch(Manifest.permission.ACCESS_COARSE_LOCATION)
+                } else {
+                    coroutineScope.launch {
+                        var client: GlobalDirectoryClient? = null
+                        try {
+                            val saved = loadProfile(context)
+                            val age = saved.age.toIntOrNull()
+                            val privacy = context.getSharedPreferences("zetzito_privacy", Context.MODE_PRIVATE)
+                            val activitySettings = context.getSharedPreferences(ACTIVITY_PREFS, Context.MODE_PRIVATE)
+                            if (!directoryServerUrl.startsWith("https://", true)) {
+                                directoryPublishStatus = "Primero configura una URL HTTPS válida del directorio."
+                            } else if (!privacy.getBoolean("profile_visible", true) || !activitySettings.getBoolean("show_activity", true)) {
+                                directoryPublishStatus = "Activa la visibilidad del perfil y mostrar mi actividad antes de publicar."
+                            } else if (saved.name.isBlank() || age == null || age !in 18..99) {
+                                directoryPublishStatus = "Completa tu nombre y una edad válida de 18 años o más en Editar perfil."
+                            } else if (!publishCountry && !publishNearby) {
+                                directoryPublishStatus = "Activa al menos una opción de visibilidad para publicar."
+                            } else {
+                                val identity = identityManager.getOrCreateIdentity()
+                                val country = java.util.Locale.getDefault().country.uppercase(java.util.Locale.ROOT).ifBlank { "MX" }
+                                val location = if (publishNearby && ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED) {
+                                    val manager = context.getSystemService(Context.LOCATION_SERVICE) as LocationManager
+                                    listOf(LocationManager.NETWORK_PROVIDER, LocationManager.PASSIVE_PROVIDER).firstNotNullOfOrNull { provider ->
+                                        runCatching { manager.getLastKnownLocation(provider) }.getOrNull()?.let { it.latitude to it.longitude }
+                                    }
+                                } else null
+                                val publicProfile = PublicDiscoveryProfile(
+                                    userId = identity.userId,
+                                    displayName = saved.name.take(40),
+                                    age = age,
+                                    city = saved.city.takeIf { it.isNotBlank() }?.take(80),
+                                    countryCode = country,
+                                    approximateDistanceKm = null,
+                                    lastActiveAtEpochMillis = System.currentTimeMillis(),
+                                    presenceState = PresenceState.RECENTLY_ACTIVE,
+                                    publicKeyBase64 = identity.publicKeyBase64
+                                )
+                                client = GlobalDirectoryClient(directoryServerUrl, identityManager)
+                                client.publishProfile(
+                                    profile = publicProfile,
+                                    showNearby = publishNearby && location != null,
+                                    showCountry = publishCountry,
+                                    latitude = location?.first,
+                                    longitude = location?.second
+                                )
+                                directoryPublishStatus = if (publishNearby && location == null) {
+                                    "Perfil publicado por país. No se encontró ubicación aproximada; la búsqueda cercana quedó apagada."
+                                } else "Tu perfil público quedó registrado en el directorio."
+                            }
+                        } catch (error: Exception) {
+                            directoryPublishStatus = "No se pudo publicar: " + (error.message ?: "error desconocido")
+                        } finally {
+                            client?.close()
+                        }
+                    }
+                }
+            },
+            modifier = Modifier.fillMaxWidth(),
+            enabled = directoryServerUrl.startsWith("https://", true),
+            colors = ButtonDefaults.buttonColors(containerColor = Violet)
+        ) { Text("Publicar mi perfil") }
+        Text(directoryPublishStatus, color = Muted, fontSize = 11.sp, lineHeight = 16.sp)
         Spacer(Modifier.height(12.dp))
         Text("Identidad de este dispositivo", fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
         Text(
