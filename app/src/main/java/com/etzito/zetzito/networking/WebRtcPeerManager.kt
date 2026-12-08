@@ -218,7 +218,7 @@ class WebRtcPeerManager(
 
     companion object {
         private const val CHAT_CHANNEL_LABEL = "zetzito-chat-v1"
-        private const val MAX_CHAT_MESSAGE_CHARS = 8 * 1024
+        private const val MAX_CHAT_MESSAGE_CHARS = ChatMessageEnvelope.MAX_ENVELOPE_CHARS
         private const val MAX_SDP_CHARS = 64 * 1024
         private const val MAX_PENDING_ICE_CANDIDATES = 256
         @Volatile private var factoryInitialized = false
