@@ -140,8 +140,9 @@ private fun ZetzitoApp() {
             try { context.contentResolver.takePersistableUriPermission(uri, android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION) } catch (_: Exception) { }
             AlbumMedia(uri.toString(), mediaDisplayName(context, uri))
         }
-        albumMedia = (albumMedia + additions).distinctBy { it.uri }
-        saveAlbumMedia(context, albumMedia)
+        val updatedMedia = (albumMedia + additions).distinctBy { it.uri }
+        albumMedia = updatedMedia
+        saveAlbumMedia(context, updatedMedia)
     }
 
     MaterialTheme(colorScheme = ZetzitoColors) {
@@ -155,6 +156,7 @@ private fun ZetzitoApp() {
                             onClick = {
                                 selectedTab = tab
                                 editingProfile = false
+                                managingAlbums = false
                             },
                             icon = { Text(tab.symbol, fontSize = 23.sp) },
                             label = { Text(tab.label) }
@@ -175,8 +177,9 @@ private fun ZetzitoApp() {
                                 onAdd = { albumPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo)) },
                                 onRemove = { item ->
                                     try { context.contentResolver.releasePersistableUriPermission(Uri.parse(item.uri), android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION) } catch (_: Exception) { }
-                                    albumMedia = albumMedia.filterNot { it.uri == item.uri }
-                                    saveAlbumMedia(context, albumMedia)
+                                    val updatedMedia = albumMedia.filterNot { it.uri == item.uri }
+                                    albumMedia = updatedMedia
+                                    saveAlbumMedia(context, updatedMedia)
                                 },
                                 onBack = { managingAlbums = false }
                             )
