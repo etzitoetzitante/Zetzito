@@ -1,5 +1,6 @@
 package com.etzito.zetzito
 
+import android.content.Context
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -9,6 +10,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -17,6 +19,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -42,6 +45,40 @@ private enum class AppTab(val label: String, val symbol: String) {
     Likes("Likes", "♡"),
     Chats("Chats", "▤"),
     Profile("Perfil", "●")
+}
+
+private data class UserProfile(
+    val name: String = "",
+    val age: String = "",
+    val identity: String = "",
+    val orientation: String = "",
+    val city: String = "",
+    val bio: String = ""
+)
+
+private const val PROFILE_PREFS = "zetzito_profile"
+
+private fun loadProfile(context: Context): UserProfile {
+    val prefs = context.getSharedPreferences(PROFILE_PREFS, Context.MODE_PRIVATE)
+    return UserProfile(
+        name = prefs.getString("name", "") ?: "",
+        age = prefs.getString("age", "") ?: "",
+        identity = prefs.getString("identity", "") ?: "",
+        orientation = prefs.getString("orientation", "") ?: "",
+        city = prefs.getString("city", "") ?: "",
+        bio = prefs.getString("bio", "") ?: ""
+    )
+}
+
+private fun saveProfile(context: Context, profile: UserProfile) {
+    context.getSharedPreferences(PROFILE_PREFS, Context.MODE_PRIVATE).edit()
+        .putString("name", profile.name)
+        .putString("age", profile.age)
+        .putString("identity", profile.identity)
+        .putString("orientation", profile.orientation)
+        .putString("city", profile.city)
+        .putString("bio", profile.bio)
+        .apply()
 }
 
 private data class SamplePerson(
@@ -73,6 +110,9 @@ class MainActivity : ComponentActivity() {
 @Composable
 private fun ZetzitoApp() {
     var selectedTab by remember { mutableStateOf(AppTab.Discover) }
+    val context = androidx.compose.ui.platform.LocalContext.current
+    var profile by remember { mutableStateOf(loadProfile(context)) }
+    var editingProfile by remember { mutableStateOf(false) }
 
     MaterialTheme(colorScheme = ZetzitoColors) {
         Scaffold(
@@ -82,7 +122,10 @@ private fun ZetzitoApp() {
                     AppTab.values().forEach { tab ->
                         NavigationBarItem(
                             selected = selectedTab == tab,
-                            onClick = { selectedTab = tab },
+                            onClick = {
+                                selectedTab = tab
+                                editingProfile = false
+                            },
                             icon = { Text(tab.symbol, fontSize = 23.sp) },
                             label = { Text(tab.label) }
                         )
@@ -95,7 +138,21 @@ private fun ZetzitoApp() {
                     AppTab.Discover -> DiscoverScreen()
                     AppTab.Likes -> LikesScreen()
                     AppTab.Chats -> ChatsScreen()
-                    AppTab.Profile -> ProfileScreen()
+                    AppTab.Profile -> {
+                        if (editingProfile) {
+                            EditProfileScreen(
+                                initialProfile = profile,
+                                onCancel = { editingProfile = false },
+                                onSave = { updated ->
+                                    profile = updated
+                                    saveProfile(context, updated)
+                                    editingProfile = false
+                                }
+                            )
+                        } else {
+                            ProfileScreen(profile = profile, onEdit = { editingProfile = true })
+                        }
+                    }
                 }
             }
         }
@@ -235,29 +292,194 @@ private fun ChatsScreen() {
 }
 
 @Composable
-private fun ProfileScreen() {
+private fun ProfileScreen(profile: UserProfile, onEdit: () -> Unit) {
     Column(
         Modifier.fillMaxSize().padding(24.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        Spacer(Modifier.height(36.dp))
+        Spacer(Modifier.height(30.dp))
         Box(
             Modifier.size(104.dp).clip(CircleShape)
                 .background(Brush.linearGradient(listOf(Violet, Pink))),
             contentAlignment = Alignment.Center
         ) {
-            Text("Z", fontSize = 48.sp, fontWeight = FontWeight.Bold, color = Ink)
+            Text(
+                if (profile.name.isBlank()) "Z" else profile.name.trim().take(1).uppercase(),
+                fontSize = 48.sp, fontWeight = FontWeight.Bold, color = Ink
+            )
         }
         Spacer(Modifier.height(18.dp))
-        Text("Tu perfil", fontSize = 26.sp, fontWeight = FontWeight.Bold)
-        Text("Configura cómo quieres que te conozcan.", color = Muted, fontSize = 13.sp)
-        Spacer(Modifier.height(28.dp))
-        ProfileOption("Editar información", "Nombre, biografía e identidad")
+        Text(
+            if (profile.name.isBlank()) "Tu perfil" else profile.name,
+            fontSize = 26.sp, fontWeight = FontWeight.Bold
+        )
+        if (profile.age.isNotBlank()) {
+            Text(profile.age + " años", color = Muted, fontSize = 14.sp)
+        }
+        Text("Así es como te presentas en Zetzito.", color = Muted, fontSize = 13.sp)
+        Spacer(Modifier.height(18.dp))
+        if (profile.identity.isNotBlank()) Text(profile.identity, color = Violet)
+        if (profile.orientation.isNotBlank()) Text(profile.orientation, color = Muted, fontSize = 13.sp)
+        if (profile.city.isNotBlank()) Text(profile.city, color = Muted, fontSize = 13.sp)
+        if (profile.bio.isNotBlank()) {
+            Spacer(Modifier.height(12.dp))
+            Text(profile.bio, color = Color.White, fontSize = 14.sp)
+        }
+        Spacer(Modifier.height(24.dp))
+        Button(
+            onClick = onEdit,
+            modifier = Modifier.fillMaxWidth(),
+            colors = ButtonDefaults.buttonColors(containerColor = Violet)
+        ) { Text("Editar mi información") }
+        Spacer(Modifier.height(12.dp))
         ProfileOption("Mis álbumes", "Administra las fotos que compartes")
         ProfileOption("Privacidad y seguridad", "Controla quién puede ver tu contenido")
         ProfileOption("Preferencias", "Descubrimiento y notificaciones")
         Spacer(Modifier.weight(1f))
-        Text("Zetzito · Versión 0.1.0 · Vista previa", color = Muted, fontSize = 11.sp)
+        Text("Tus datos de perfil se guardan solo en este dispositivo.",
+            color = Muted, fontSize = 11.sp)
+        Text("Zetzito · Versión 0.1.0", color = Muted, fontSize = 11.sp)
+    }
+}
+
+@Composable
+private fun EditProfileScreen(
+    initialProfile: UserProfile,
+    onCancel: () -> Unit,
+    onSave: (UserProfile) -> Unit
+) {
+    var name by remember(initialProfile) { mutableStateOf(initialProfile.name) }
+    var age by remember(initialProfile) { mutableStateOf(initialProfile.age) }
+    var identity by remember(initialProfile) { mutableStateOf(initialProfile.identity) }
+    var orientation by remember(initialProfile) { mutableStateOf(initialProfile.orientation) }
+    var city by remember(initialProfile) { mutableStateOf(initialProfile.city) }
+    var bio by remember(initialProfile) { mutableStateOf(initialProfile.bio) }
+    var error by remember { mutableStateOf("") }
+
+    Column(Modifier.fillMaxSize()) {
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            TextButton(onClick = onCancel) { Text("Cancelar") }
+            Text("Editar perfil", fontSize = 20.sp, fontWeight = FontWeight.Bold)
+            TextButton(onClick = {
+                val parsedAge = age.toIntOrNull()
+                error = when {
+                    name.isBlank() -> "Escribe el nombre que quieres mostrar."
+                    parsedAge == null -> "Escribe una edad válida."
+                    parsedAge < 18 -> "Zetzito es una comunidad exclusiva para personas mayores de 18 años."
+                    parsedAge > 120 -> "Revisa la edad que escribiste."
+                    else -> ""
+                }
+                if (error.isEmpty()) {
+                    onSave(UserProfile(
+                        name = name.trim(),
+                        age = age,
+                        identity = identity.trim(),
+                        orientation = orientation.trim(),
+                        city = city.trim(),
+                        bio = bio.trim()
+                    ))
+                }
+            }) { Text("Guardar", color = Violet, fontWeight = FontWeight.Bold) }
+        }
+        HorizontalDivider(color = Panel)
+        LazyColumn(
+            modifier = Modifier.fillMaxSize().padding(horizontal = 20.dp),
+            verticalArrangement = Arrangement.spacedBy(13.dp),
+            contentPadding = PaddingValues(vertical = 18.dp)
+        ) {
+            item {
+                Text("Cuéntanos cómo quieres que te conozcan.",
+                    color = Muted, fontSize = 13.sp)
+            }
+            item {
+                ProfileTextField("Nombre para mostrar", name, { name = it },
+                    placeholder = "¿Cómo te llamas?")
+            }
+            item {
+                ProfileTextField("Edad", age, { age = it.filter(Char::isDigit).take(3) },
+                    placeholder = "Debes tener 18 años o más",
+                    keyboardType = KeyboardType.Number)
+            }
+            item {
+                ProfileTextField("Identidad de género", identity, { identity = it },
+                    placeholder = "Ej. Hombre, mujer trans, persona no binaria…")
+            }
+            item {
+                ProfileTextField("Orientación", orientation, { orientation = it },
+                    placeholder = "Ej. Gay, bisexual, pansexual…")
+            }
+            item {
+                ProfileTextField("Ciudad o zona", city, { city = it },
+                    placeholder = "Opcional · evita poner tu dirección exacta")
+            }
+            item {
+                ProfileTextField("Biografía", bio, { bio = it },
+                    placeholder = "Cuéntale un poco sobre ti…", singleLine = false)
+            }
+            item {
+                if (error.isNotEmpty()) {
+                    Text(error, color = Pink, fontSize = 13.sp)
+                }
+                Text(
+                    "Tu perfil todavía no se publica ni se comparte. Por ahora, esta información queda guardada localmente en tu teléfono.",
+                    color = Muted, fontSize = 12.sp, lineHeight = 17.sp
+                )
+                Spacer(Modifier.height(16.dp))
+                Button(
+                    onClick = {
+                        val parsedAge = age.toIntOrNull()
+                        error = when {
+                            name.isBlank() -> "Escribe el nombre que quieres mostrar."
+                            parsedAge == null -> "Escribe una edad válida."
+                            parsedAge < 18 -> "Zetzito es una comunidad exclusiva para personas mayores de 18 años."
+                            parsedAge > 120 -> "Revisa la edad que escribiste."
+                            else -> ""
+                        }
+                        if (error.isEmpty()) {
+                            onSave(UserProfile(name.trim(), age, identity.trim(),
+                                orientation.trim(), city.trim(), bio.trim()))
+                        }
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                    colors = ButtonDefaults.buttonColors(containerColor = Violet)
+                ) { Text("Guardar perfil") }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ProfileTextField(
+    label: String,
+    value: String,
+    onValueChange: (String) -> Unit,
+    placeholder: String,
+    singleLine: Boolean = true,
+    keyboardType: KeyboardType = KeyboardType.Text
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Text(label, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+        OutlinedTextField(
+            value = value,
+            onValueChange = onValueChange,
+            modifier = Modifier.fillMaxWidth(),
+            placeholder = { Text(placeholder, color = Muted.copy(alpha = 0.7f)) },
+            singleLine = singleLine,
+            minLines = if (singleLine) 1 else 3,
+            maxLines = if (singleLine) 1 else 5,
+            keyboardOptions = KeyboardOptions(keyboardType = keyboardType),
+            shape = RoundedCornerShape(14.dp),
+            colors = OutlinedTextFieldDefaults.colors(
+                focusedBorderColor = Violet,
+                unfocusedBorderColor = Color(0xFF51465F),
+                focusedLabelColor = Violet,
+                cursorColor = Violet
+            )
+        )
     }
 }
 
