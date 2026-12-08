@@ -89,7 +89,7 @@ class NsdLocalDiscoveryDataSource(
     }
 
     override suspend fun publishOnLocalNetwork(profile: PublicDiscoveryProfile) {
-        require(profile.publicKeyBase64?.isNotBlank() == true) {
+        val publicKey = requireNotNull(profile.publicKeyBase64?.takeIf { it.isNotBlank() }) {
             "A public signing key is required before advertising this device"
         }
         stopPublishing(profile.userId)
@@ -118,7 +118,7 @@ class NsdLocalDiscoveryDataSource(
             setAttribute("age", profile.age.toString())
             setAttribute("country", profile.countryCode)
             setAttribute("active", profile.lastActiveAtEpochMillis.toString())
-            setAttribute("pubkey", profile.publicKeyBase64)
+            setAttribute("pubkey", publicKey)
             profile.city?.takeIf { it.isNotBlank() }?.let { setAttribute("city", it.take(48)) }
         }
 
@@ -149,8 +149,10 @@ class NsdLocalDiscoveryDataSource(
 
     override fun close() {
         published.keys.toList().forEach { userId ->
-            try { nsdManager.unregisterService(published[userId]?.listener) } catch (_: Exception) { }
-            published.remove(userId)?.let { closePublished(it) }
+            published.remove(userId)?.let { service ->
+                try { nsdManager.unregisterService(service.listener) } catch (_: Exception) { }
+                closePublished(service)
+            }
         }
     }
 
