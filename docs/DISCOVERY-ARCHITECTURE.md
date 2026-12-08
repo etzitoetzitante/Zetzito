@@ -55,6 +55,18 @@ The implementation must:
 
 WorkManager may refresh stale state opportunistically, but periodic work is not a real-time presence mechanism.
 
+## Device identity foundation
+
+`DeviceIdentityManager.kt` creates a device-local P-256 elliptic-curve key pair in Android Keystore:
+- The private key is non-exportable and remains on the device.
+- The public key is encoded as URL-safe Base64 and can be shared for peer authentication.
+- The pseudonymous device ID is the SHA-256 fingerprint of the encoded public key.
+- The device can sign protocol challenges; peers can verify signatures with the public key.
+
+This is a **device identity**, not a full Zetzito account identity. A person using multiple phones will currently have separate device IDs. Account linking, recovery, key rotation, and device revocation must be designed before cross-device account support is introduced.
+
+The identity manager is not yet wired into login, discovery, or signaling. No network requests are made by this class.
+
 ## P2P connection flow
 
 1. User A discovers a consented public profile.
