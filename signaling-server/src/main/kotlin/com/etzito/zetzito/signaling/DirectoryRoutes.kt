@@ -1,0 +1,221 @@
+package com.etzito.zetzito.signaling
+
+import io.ktor.server.application.*
+import io.ktor.server.request.*
+import io.ktor.server.response.*
+import io.ktor.server.routing.*
+import kotlinx.serialization.json.*
+import java.security.KeyFactory
+import java.security.MessageDigest
+import java.security.Signature
+import java.security.spec.X509EncodedKeySpec
+import java.util.Base64
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.ConcurrentHashMap.newKeySet
+import kotlin.math.*
+
+private const val DIRECTORY_WINDOW_MS = 24L * 60L * 60L * 1000L
+private const val DIRECTORY_CLOCK_SKEW_MS = 120_000L
+private const val DIRECTORY_MAX_BODY = 16 * 1024
+private const val DIRECTORY_AUTH_DOMAIN = "ZETZITO_DIRECTORY_V1"
+private val directoryProfiles = ConcurrentHashMap<String, DirectoryProfile>()
+private val directoryRequestIds = ConcurrentHashMap<String, Long>()
+
+private data class DirectoryProfile(
+    val userId: String,
+    val publicKey: String,
+    val displayName: String,
+    val age: Int,
+    val countryCode: String,
+    val city: String?,
+    val geohash: String?,
+    val showNearby: Boolean,
+    val showCountry: Boolean,
+    @Volatile var lastActiveAt: Long
+)
+
+fun Route.directoryRoutes() {
+    route("/v1/directory") {
+        post("/profile") {
+            val raw = call.receiveText()
+            if (raw.length > DIRECTORY_MAX_BODY) return@post call.respondText("Payload too large", status = io.ktor.http.HttpStatusCode.PayloadTooLarge)
+            val auth = authenticateDirectoryRequest(call, "POST", "/v1/directory/profile", raw) ?: return@post
+            val body = runCatching { Json.parseToJsonElement(raw).jsonObject }.getOrNull()
+                ?: return@post call.respondText("Invalid JSON", status = io.ktor.http.HttpStatusCode.BadRequest)
+            val displayName = body["displayName"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty()
+            val age = body["age"]?.jsonPrimitive?.intOrNull ?: 0
+            val country = body["countryCode"]?.jsonPrimitive?.contentOrNull.orEmpty().uppercase()
+            val city = body["city"]?.jsonPrimitive?.contentOrNull?.trim()?.take(80)
+            val showNearby = body["showNearby"]?.jsonPrimitive?.booleanOrNull ?: false
+            val showCountry = body["showCountry"]?.jsonPrimitive?.booleanOrNull ?: false
+            val geohash = body["geohash"]?.jsonPrimitive?.contentOrNull
+            if (displayName.isBlank() || displayName.length > 40 || age !in 18..99 ||
+                !country.matches(Regex("^[A-Z]{2}$")) ||
+                (geohash != null && !geohash.matches(Regex("^[0123456789bcdefghjkmnpqrstuvwxyz]{4}$")))) {
+                return@post call.respondText("Invalid public profile", status = io.ktor.http.HttpStatusCode.BadRequest)
+            }
+            if (directoryProfiles.size > 100_000 && auth.first !in directoryProfiles) {
+                return@post call.respondText("Directory capacity reached", status = io.ktor.http.HttpStatusCode.ServiceUnavailable)
+            }
+            directoryProfiles[auth.first] = DirectoryProfile(
+                userId = auth.first, publicKey = auth.second, displayName = displayName,
+                age = age, countryCode = country, city = city, geohash = geohash,
+                showNearby = showNearby && geohash != null, showCountry = showCountry,
+                lastActiveAt = System.currentTimeMillis()
+            )
+            call.respondText("{\"ok\":true}")
+        }
+
+        post("/heartbeat") {
+            val raw = call.receiveText()
+            if (raw.length > 1024) return@post call.respondText("Payload too large", status = io.ktor.http.HttpStatusCode.PayloadTooLarge)
+            val auth = authenticateDirectoryRequest(call, "POST", "/v1/directory/heartbeat", raw) ?: return@post
+            val profile = directoryProfiles[auth.first]
+                ?: return@post call.respondText("Profile not registered", status = io.ktor.http.HttpStatusCode.NotFound)
+            profile.lastActiveAt = System.currentTimeMillis()
+            call.respondText("{\"ok\":true}")
+        }
+
+        delete("/profile") {
+            val auth = authenticateDirectoryRequest(call, "DELETE", "/v1/directory/profile", "") ?: return@delete
+            directoryProfiles.remove(auth.first)
+            call.respondText("{\"ok\":true}")
+        }
+
+        get("/country") {
+            val code = call.request.queryParameters["code"]?.uppercase().orEmpty()
+            if (!code.matches(Regex("^[A-Z]{2}$"))) return@get call.respondText("Invalid country", status = io.ktor.http.HttpStatusCode.BadRequest)
+            val auth = authenticateDirectoryRequest(call, "GET", "/v1/directory/country?code=$code", "") ?: return@get
+            val now = System.currentTimeMillis()
+            pruneDirectory(now)
+            val result = directoryProfiles.values.asSequence()
+                .filter { it.userId != auth.first && it.showCountry && it.countryCode == code && now - it.lastActiveAt in 0 until DIRECTORY_WINDOW_MS }
+                .sortedByDescending { it.lastActiveAt }
+                .take(100)
+                .map { it.toJson(now, null) }
+                .toList()
+            call.respondText(JsonArray(result).toString(), contentType = io.ktor.http.ContentType.Application.Json)
+        }
+
+        post("/nearby") {
+            val raw = call.receiveText()
+            if (raw.length > 2048) return@post call.respondText("Payload too large", status = io.ktor.http.HttpStatusCode.PayloadTooLarge)
+            val auth = authenticateDirectoryRequest(call, "POST", "/v1/directory/nearby", raw) ?: return@post
+            val body = runCatching { Json.parseToJsonElement(raw).jsonObject }.getOrNull()
+                ?: return@post call.respondText("Invalid JSON", status = io.ktor.http.HttpStatusCode.BadRequest)
+            val lat = body["latitude"]?.jsonPrimitive?.doubleOrNull
+            val lon = body["longitude"]?.jsonPrimitive?.doubleOrNull
+            val radius = body["radiusKm"]?.jsonPrimitive?.intOrNull ?: 25
+            if (lat == null || lon == null || lat !in -90.0..90.0 || lon !in -180.0..180.0 || radius !in 1..500) {
+                return@post call.respondText("Invalid nearby query", status = io.ktor.http.HttpStatusCode.BadRequest)
+            }
+            val queryHash = encodeGeohash(lat, lon, 4)
+            val queryCenter = decodeGeohashCenter(queryHash)
+            val now = System.currentTimeMillis()
+            pruneDirectory(now)
+            val result = directoryProfiles.values.asSequence()
+                .filter { it.userId != auth.first && it.showNearby && it.geohash != null && now - it.lastActiveAt in 0 until DIRECTORY_WINDOW_MS }
+                .mapNotNull { profile ->
+                    val center = decodeGeohashCenter(profile.geohash!!)
+                    val distance = haversineKm(queryCenter.first, queryCenter.second, center.first, center.second)
+                    if (distance <= radius + 15.0) profile.toJson(now, distance.roundToInt()) else null
+                }
+                .sortedBy { it["approximateDistanceKm"]?.jsonPrimitive?.intOrNull ?: Int.MAX_VALUE }
+                .take(50)
+                .toList()
+            call.respondText(JsonArray(result).toString(), contentType = io.ktor.http.ContentType.Application.Json)
+        }
+    }
+}
+
+private suspend fun authenticateDirectoryRequest(
+    call: ApplicationCall,
+    method: String,
+    path: String,
+    body: String
+): Pair<String, String>? {
+    val userId = call.request.headers["X-Zetzito-User"]
+    val publicKey = call.request.headers["X-Zetzito-Public-Key"]
+    val timestampText = call.request.headers["X-Zetzito-Timestamp"]
+    val requestId = call.request.headers["X-Zetzito-Request-Id"]
+    val signatureText = call.request.headers["X-Zetzito-Signature"]
+    fun reject(): Pair<String, String>? {
+        call.respondText("Directory authentication failed", status = io.ktor.http.HttpStatusCode.Unauthorized)
+        return null
+    }
+    if (userId == null || publicKey == null || timestampText == null || requestId == null || signatureText == null) return reject()
+    if (!userId.matches(Regex("^[a-f0-9]{64}$")) || publicKey.length > 4096 ||
+        requestId.length !in 16..80 || !requestId.matches(Regex("^[A-Za-z0-9-]+$"))) return reject()
+    val timestamp = timestampText.toLongOrNull() ?: return reject()
+    val now = System.currentTimeMillis()
+    if (abs(now - timestamp) > DIRECTORY_CLOCK_SKEW_MS) return reject()
+    val publicBytes = runCatching { Base64.getUrlDecoder().decode(publicKey) }.getOrNull() ?: return reject()
+    val fingerprint = MessageDigest.getInstance("SHA-256").digest(publicBytes).joinToString("") { "%02x".format(it.toInt() and 0xff) }
+    if (fingerprint != userId) return reject()
+    val bodyHash = MessageDigest.getInstance("SHA-256").digest(body.toByteArray()).joinToString("") { "%02x".format(it.toInt() and 0xff) }
+    val signed = "$DIRECTORY_AUTH_DOMAIN|$method|$path|$timestamp|$requestId|$bodyHash".toByteArray()
+    val verified = runCatching {
+        val key = KeyFactory.getInstance("EC").generatePublic(X509EncodedKeySpec(publicBytes))
+        Signature.getInstance("SHA256withECDSA").run {
+            initVerify(key); update(signed); verify(Base64.getUrlDecoder().decode(signatureText))
+        }
+    }.getOrDefault(false)
+    if (!verified) return reject()
+    directoryRequestIds.entries.removeIf { it.value < now }
+    val replayKey = "$userId:$requestId"
+    if (directoryRequestIds.putIfAbsent(replayKey, now + DIRECTORY_CLOCK_SKEW_MS) != null) return reject()
+    return userId to publicKey
+}
+
+private fun pruneDirectory(now: Long) {
+    directoryProfiles.entries.removeIf { now - it.value.lastActiveAt >= DIRECTORY_WINDOW_MS || now < it.value.lastActiveAt }
+}
+
+private fun DirectoryProfile.toJson(now: Long, distanceKm: Int?): JsonObject = buildJsonObject {
+    put("userId", userId)
+    put("publicKey", publicKey)
+    put("displayName", displayName)
+    put("age", age)
+    put("countryCode", countryCode)
+    city?.let { put("city", it) }
+    distanceKm?.let { put("approximateDistanceKm", it) }
+    put("lastActiveAtEpochMillis", lastActiveAt)
+    put("presenceState", if (now - lastActiveAt <= 90_000L) "ONLINE" else "RECENTLY_ACTIVE")
+}
+
+private val geohashAlphabet = "0123456789bcdefghjkmnpqrstuvwxyz"
+private fun encodeGeohash(latitude: Double, longitude: Double, precision: Int): String {
+    var latMin = -90.0; var latMax = 90.0; var lonMin = -180.0; var lonMax = 180.0
+    var even = true; var bit = 0; var ch = 0; val out = StringBuilder()
+    while (out.length < precision) {
+        if (even) {
+            val mid = (lonMin + lonMax) / 2
+            if (longitude >= mid) { ch = (ch shl 1) or 1; lonMin = mid } else { ch = ch shl 1; lonMax = mid }
+        } else {
+            val mid = (latMin + latMax) / 2
+            if (latitude >= mid) { ch = (ch shl 1) or 1; latMin = mid } else { ch = ch shl 1; latMax = mid }
+        }
+        even = !even; bit++
+        if (bit == 5) { out.append(geohashAlphabet[ch]); bit = 0; ch = 0 }
+    }
+    return out.toString()
+}
+private fun decodeGeohashCenter(hash: String): Pair<Double, Double> {
+    var latMin = -90.0; var latMax = 90.0; var lonMin = -180.0; var lonMax = 180.0
+    var even = true
+    hash.forEach { c ->
+        val value = geohashAlphabet.indexOf(c)
+        for (mask in intArrayOf(16, 8, 4, 2, 1)) {
+            if (even) { val mid = (lonMin + lonMax) / 2; if (value and mask != 0) lonMin = mid else lonMax = mid }
+            else { val mid = (latMin + latMax) / 2; if (value and mask != 0) latMin = mid else latMax = mid }
+            even = !even
+        }
+    }
+    return (latMin + latMax) / 2 to (lonMin + lonMax) / 2
+}
+private fun haversineKm(aLat: Double, aLon: Double, bLat: Double, bLon: Double): Double {
+    val r = 6371.0
+    val dLat = Math.toRadians(bLat - aLat); val dLon = Math.toRadians(bLon - aLon)
+    val a = sin(dLat / 2).pow(2) + cos(Math.toRadians(aLat)) * cos(Math.toRadians(bLat)) * sin(dLon / 2).pow(2)
+    return 2 * r * asin(sqrt(a.coerceIn(0.0, 1.0)))
+}
