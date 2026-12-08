@@ -1,0 +1,20 @@
+name: Signaling server build
+
+on:
+  push:
+    paths:
+      - 'signaling-server/**'
+      - '.github/workflows/signaling-server.yml'
+  pull_request:
+    paths:
+      - 'signaling-server/**'
+      - '.github/workflows/signaling-server.yml'
+
+jobs:
+  docker-build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Build signaling server image
+        run: docker build -t zetzito-signaling ./signaling-server
