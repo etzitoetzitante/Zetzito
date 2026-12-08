@@ -235,15 +235,39 @@ profiles, refreshes heartbeat, and removes a listing. Nearby lookup requires
 an explicit location provider supplied by the caller; the class itself does
 not request location permission.
 
-**Limitations:** this is an early prototype, not a production directory.
-Directory records and replay IDs live only in process memory and disappear
-when the server restarts. There is no database, pagination, durable account
-system, server-side block list, moderation pipeline, distributed rate limit,
-or production abuse protection yet. Nearby search currently scans the
-in-memory directory. Do not deploy publicly until TLS, persistence/retention,
-privacy controls, abuse defenses, monitoring, and security review are complete.
-The Android client and server have not yet been compiled together or tested
-against a deployed HTTPS endpoint.
+**Persistence and safety-report foundation:** public directory profiles,
+device block lists, and pending safety reports are now written to an atomic
+JSON state file. Set `ZETZITO_DATA_DIR` to a persistent writable directory on
+the host; the default is `./data`. Profiles remain eligible for discovery for
+24 hours after the last server heartbeat. Expired profiles are pruned during
+directory searches and are excluded when state is loaded after a restart.
+Pending reports are retained for up to 180 days, capped at 10,000 records, and
+each device may submit at most five reports in a rolling 24-hour window.
+The authenticated `POST /v1/directory/report` endpoint accepts a target device
+ID, a reason code, and optional bounded details.
+
+This is report intake, **not a complete moderation operation**: there is no
+moderator dashboard, review API, appeal process, automated enforcement, or
+staff workflow yet. Do not promise users that a report has been reviewed or
+acted upon. The JSON state file is not encrypted; protect host storage and
+backups, and do not put secrets in report details. The file-backed store is a
+single-instance prototype, not a multi-node database. Nearby search still
+scans the in-memory directory.
+
+Block lists are persisted and checked by both directory searches and the
+signaling server. Registering a block removes pending signaling rooms and
+prevents new signaling messages between the pair. A server cannot forcibly
+close an already-established direct WebRTC data channel; both Android
+clients must also close local peer sessions when their block state changes.
+The app-side reporting screen still stores demo reports locally; the new
+network report method is available but is not yet wired to a real remote
+profile report action.
+
+Do not deploy publicly until TLS, durable storage/backup policy, a protected
+moderator workflow, distributed rate limits, privacy controls, abuse defenses,
+monitoring, and independent security review are complete. The Android client
+and server have not yet been compiled together or tested against a deployed
+HTTPS endpoint.
 
 
 ## Android Discover UI integration
