@@ -620,6 +620,16 @@ private fun DiscoverScreen(
             Text(stringResource(R.string.demo_profiles),
                 color = Muted, fontSize = 11.sp, modifier = Modifier.padding(bottom = 18.dp))
         }
+        if (reportStatus.isNotBlank()) {
+            item {
+                Text(
+                    reportStatus,
+                    color = if (reportStatus.startsWith("Denuncia enviada")) Color(0xFF8BD5A5) else Muted,
+                    fontSize = 12.sp,
+                    modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp)
+                )
+            }
+        }
     }
     if (showFilters) {
         AlertDialog(
@@ -653,14 +663,6 @@ private fun DiscoverScreen(
                 }) { Text(stringResource(R.string.clear_filters)) }
             },
             containerColor = Panel
-        )
-    }
-    if (reportStatus.isNotBlank()) {
-        Text(
-            reportStatus,
-            color = if (reportStatus.startsWith("Denuncia enviada")) Color(0xFF8BD5A5) else Muted,
-            fontSize = 12.sp,
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 6.dp)
         )
     }
     reportTarget?.let { target ->
