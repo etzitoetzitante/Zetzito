@@ -364,26 +364,7 @@ private fun EditProfileScreen(
         ) {
             TextButton(onClick = onCancel) { Text("Cancelar") }
             Text("Editar perfil", fontSize = 20.sp, fontWeight = FontWeight.Bold)
-            TextButton(onClick = {
-                val parsedAge = age.toIntOrNull()
-                error = when {
-                    name.isBlank() -> "Escribe el nombre que quieres mostrar."
-                    parsedAge == null -> "Escribe una edad válida."
-                    parsedAge < 18 -> "Zetzito es una comunidad exclusiva para personas mayores de 18 años."
-                    parsedAge > 120 -> "Revisa la edad que escribiste."
-                    else -> ""
-                }
-                if (error.isEmpty()) {
-                    onSave(UserProfile(
-                        name = name.trim(),
-                        age = age,
-                        identity = identity.trim(),
-                        orientation = orientation.trim(),
-                        city = city.trim(),
-                        bio = bio.trim()
-                    ))
-                }
-            }) { Text("Guardar", color = Violet, fontWeight = FontWeight.Bold) }
+            Spacer(Modifier.width(64.dp))
         }
         HorizontalDivider(color = Panel)
         LazyColumn(
