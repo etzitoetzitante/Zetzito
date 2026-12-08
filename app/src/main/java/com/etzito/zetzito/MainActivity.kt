@@ -43,6 +43,7 @@ import androidx.compose.ui.window.Dialog
 import android.widget.ImageView
 import android.widget.VideoView
 import android.media.MediaMetadataRetriever
+import com.etzito.zetzito.security.DeviceIdentityManager
 
 private val Ink = Color(0xFF100D18)
 private val Panel = Color(0xFF1D1828)
@@ -923,6 +924,10 @@ private fun PreferencesScreen(
     onNotifyLikesChange: (Boolean) -> Unit,
     onNotifyMessagesChange: (Boolean) -> Unit
 ) {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val identityManager = remember { DeviceIdentityManager() }
+    var deviceIdentity by remember { mutableStateOf<DeviceIdentityManager.Identity?>(null) }
+    var identityStatus by remember { mutableStateOf("La identidad se crea y permanece en este teléfono.") }
     val currentTag = AppCompatDelegate.getApplicationLocales().toLanguageTags()
     val selectedTag = currentTag
     val languages = listOf(
@@ -962,6 +967,43 @@ private fun PreferencesScreen(
         }
         Spacer(Modifier.height(12.dp))
         Text(stringResource(R.string.language_restart_note), color = Muted, fontSize = 11.sp)
+        Spacer(Modifier.height(24.dp))
+        HorizontalDivider(color = Panel)
+        Spacer(Modifier.height(18.dp))
+        Text("Identidad de este dispositivo", fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
+        Text(
+            "Zetzito usa una clave criptográfica guardada en Android Keystore. La clave privada no se comparte ni sale del teléfono.",
+            color = Muted, fontSize = 12.sp
+        )
+        Button(
+            onClick = {
+                try {
+                    val identity = identityManager.getOrCreateIdentity()
+                    val challenge = ("zetzito-local-check:" + System.currentTimeMillis()).toByteArray(Charsets.UTF_8)
+                    val signature = identityManager.sign(challenge)
+                    val valid = DeviceIdentityManager.verify(identity.publicKeyBase64, challenge, signature)
+                    deviceIdentity = identity
+                    identityStatus = if (valid) {
+                        "Prueba correcta: la firma se generó y verificó en este teléfono."
+                    } else {
+                        "No se pudo verificar la firma. Vuelve a intentarlo."
+                    }
+                } catch (error: Exception) {
+                    identityStatus = "No se pudo crear la identidad: " + (error.message ?: "error desconocido")
+                }
+            },
+            modifier = Modifier.fillMaxWidth(),
+            colors = ButtonDefaults.buttonColors(containerColor = Violet)
+        ) { Text("Crear y probar identidad") }
+        deviceIdentity?.let { identity ->
+            Text("ID del dispositivo", color = Muted, fontSize = 11.sp)
+            Text(identity.userId, color = Color.White, fontSize = 11.sp)
+        }
+        Text(identityStatus, color = Muted, fontSize = 11.sp, lineHeight = 16.sp)
+        Text(
+            "Este ID identifica esta instalación, no una cuenta personal. No se publica ni se envía a ningún servidor en esta etapa.",
+            color = Muted, fontSize = 11.sp, lineHeight = 16.sp
+        )
         Spacer(Modifier.height(24.dp))
         HorizontalDivider(color = Panel)
         Spacer(Modifier.height(18.dp))
