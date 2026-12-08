@@ -34,6 +34,8 @@ class WebRtcSignalingDispatcher(
     @Volatile private var closed = false
     @Volatile private var activeSessionId: String? = null
 
+    val sessionId: String? get() = activeSessionId
+
     /** Start exactly one receive loop after Ktor authentication succeeds. */
     fun start() {
         check(!closed) { "Signaling dispatcher is closed" }
@@ -56,10 +58,17 @@ class WebRtcSignalingDispatcher(
         }
     }
 
-    suspend fun requestConnection() {
+    suspend fun requestConnection(): String {
         check(activeSessionId == null) { "A signaling session is already active" }
-        activeSessionId = UUID.randomUUID().toString()
-        send(SignalingMessageType.CONNECTION_REQUEST)
+        val newSessionId = UUID.randomUUID().toString()
+        activeSessionId = newSessionId
+        try {
+            send(SignalingMessageType.CONNECTION_REQUEST)
+            return newSessionId
+        } catch (error: Exception) {
+            activeSessionId = null
+            throw error
+        }
     }
     suspend fun acceptConnection() = send(SignalingMessageType.CONNECTION_ACCEPTED)
     suspend fun rejectConnection() = send(SignalingMessageType.CONNECTION_REJECTED)
