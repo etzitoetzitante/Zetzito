@@ -4,6 +4,7 @@ import com.etzito.zetzito.security.DeviceIdentityManager
 import android.util.Base64
 import org.json.JSONObject
 import java.security.SecureRandom
+import java.security.MessageDigest
 import java.util.concurrent.ConcurrentHashMap
 
 /**
@@ -17,6 +18,21 @@ class PeerIdentityAuthenticator(
     private val expectedRemotePublicKeyBase64: String
 ) {
     private val localIdentity by lazy { identityManager.getOrCreateIdentity() }
+
+    init {
+        require(expectedRemoteUserId.matches(Regex("^[a-f0-9]{64}$"))) {
+            "Expected peer ID is invalid"
+        }
+        val publicKeyBytes = Base64.decode(
+            expectedRemotePublicKeyBase64,
+            Base64.URL_SAFE or Base64.NO_WRAP
+        )
+        val fingerprint = MessageDigest.getInstance("SHA-256").digest(publicKeyBytes)
+            .joinToString("") { byte -> "%02x".format(byte.toInt() and 0xff) }
+        require(fingerprint == expectedRemoteUserId) {
+            "Expected peer public key does not match its device ID"
+        }
+    }
     private val pendingChallenges = ConcurrentHashMap<String, PendingChallenge>()
     private val consumedRemoteNonces = LinkedHashSet<String>()
 
