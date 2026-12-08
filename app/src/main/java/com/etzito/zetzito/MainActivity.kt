@@ -73,6 +73,7 @@ private data class UserProfile(
 
 private const val PROFILE_PREFS = "zetzito_profile"
 private const val ALBUM_PREFS = "zetzito_albums"
+private const val DISCOVERY_PREFS = "zetzito_discovery"
 private data class AlbumMedia(val uri: String, val name: String)
 private fun loadAlbumMedia(context: Context, album: String): List<AlbumMedia> {
     val prefs = context.getSharedPreferences(ALBUM_PREFS, Context.MODE_PRIVATE)
@@ -156,6 +157,7 @@ private fun ZetzitoApp() {
     var editingProfile by remember { mutableStateOf(false) }
     var managingAlbums by remember { mutableStateOf(false) }
     var preferencesOpen by remember { mutableStateOf(false) }
+    var likedPeople by remember { mutableStateOf(context.getSharedPreferences(DISCOVERY_PREFS, Context.MODE_PRIVATE).getStringSet("liked_people", emptySet())?.toSet() ?: emptySet()) }
     var selectedAlbum by remember { mutableStateOf("private") }
     var privateMedia by remember { mutableStateOf(loadAlbumMedia(context, "private")) }
     var publicMedia by remember { mutableStateOf(loadAlbumMedia(context, "public")) }
@@ -206,8 +208,22 @@ private fun ZetzitoApp() {
         ) { padding ->
             Box(Modifier.fillMaxSize().padding(padding)) {
                 when (selectedTab) {
-                    AppTab.Discover -> DiscoverScreen()
-                    AppTab.Likes -> LikesScreen()
+                    AppTab.Discover -> DiscoverScreen(
+                        likedPeople = likedPeople,
+                        onLike = { person ->
+                            val updated = if (person.name in likedPeople) likedPeople - person.name else likedPeople + person.name
+                            likedPeople = updated
+                            context.getSharedPreferences(DISCOVERY_PREFS, Context.MODE_PRIVATE).edit().putStringSet("liked_people", updated).apply()
+                        }
+                    )
+                    AppTab.Likes -> LikesScreen(
+                        people = samplePeople.filter { it.name in likedPeople },
+                        onUnlike = { person ->
+                            val updated = likedPeople - person.name
+                            likedPeople = updated
+                            context.getSharedPreferences(DISCOVERY_PREFS, Context.MODE_PRIVATE).edit().putStringSet("liked_people", updated).apply()
+                        }
+                    )
                     AppTab.Chats -> ChatsScreen()
                     AppTab.Profile -> {
                         if (managingAlbums) {
@@ -254,7 +270,21 @@ private fun ZetzitoApp() {
 }
 
 @Composable
-private fun DiscoverScreen() {
+private fun DiscoverScreen(likedPeople: Set<String>, onLike: (SamplePerson) -> Unit) {
+    var showFilters by remember { mutableStateOf(false) }
+    var selectedIdentity by remember { mutableStateOf("all") }
+    var maxDistance by remember { mutableFloatStateOf(25f) }
+    var selectedPerson by remember { mutableStateOf<SamplePerson?>(null) }
+    val identities = listOf(
+        "all" to stringResource(R.string.filter_all),
+        "Hombre gay" to stringResource(R.string.identity_gay_man),
+        "Persona trans" to stringResource(R.string.identity_trans_person),
+        "Hombre bisexual" to stringResource(R.string.identity_bisexual_man)
+    )
+    val filteredPeople = samplePeople.filter { person ->
+        (selectedIdentity == "all" || person.identity == selectedIdentity) &&
+            (person.distance.filter { it.isDigit() }.toIntOrNull() ?: 0) <= maxDistance.toInt()
+    }
     LazyColumn(
         modifier = Modifier.fillMaxSize().padding(horizontal = 20.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp)
@@ -283,19 +313,77 @@ private fun DiscoverScreen() {
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(stringResource(R.string.near_you), fontSize = 20.sp, fontWeight = FontWeight.Bold)
-                OutlinedButton(onClick = { }) { Text(stringResource(R.string.filters)) }
+                OutlinedButton(onClick = { showFilters = true }) { Text(stringResource(R.string.filters)) }
             }
         }
-        items(samplePeople) { person -> PersonCard(person) }
+        if (filteredPeople.isEmpty()) {
+            item { EmptyState(stringResource(R.string.no_results_title), stringResource(R.string.no_results_message), "⌕") }
+        } else {
+            items(filteredPeople, key = { it.name }) { person ->
+                PersonCard(
+                    person = person,
+                    isLiked = person.name in likedPeople,
+                    onView = { selectedPerson = person },
+                    onLike = { onLike(person) }
+                )
+            }
+        }
         item {
             Text(stringResource(R.string.demo_profiles),
                 color = Muted, fontSize = 11.sp, modifier = Modifier.padding(bottom = 18.dp))
         }
     }
+    if (showFilters) {
+        AlertDialog(
+            onDismissRequest = { showFilters = false },
+            title = { Text(stringResource(R.string.discovery_filters)) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(stringResource(R.string.filter_identity), fontWeight = FontWeight.SemiBold)
+                    identities.forEach { (key, label) ->
+                        Row(
+                            Modifier.fillMaxWidth().clickable { selectedIdentity = key }.padding(vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            RadioButton(selected = selectedIdentity == key, onClick = { selectedIdentity = key })
+                            Text(label)
+                        }
+                    }
+                    Spacer(Modifier.height(4.dp))
+                    Text(stringResource(R.string.filter_distance, maxDistance.toInt()), fontWeight = FontWeight.SemiBold)
+                    Slider(value = maxDistance, onValueChange = { maxDistance = it }, valueRange = 2f..25f, steps = 22)
+                    Text(stringResource(R.string.filter_demo_notice), color = Muted, fontSize = 11.sp)
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showFilters = false }) { Text(stringResource(R.string.apply_filters)) }
+            },
+            dismissButton = {
+                TextButton(onClick = {
+                    selectedIdentity = "all"
+                    maxDistance = 25f
+                }) { Text(stringResource(R.string.clear_filters)) }
+            },
+            containerColor = Panel
+        )
+    }
+    selectedPerson?.let { person ->
+        PersonDetailDialog(
+            person = person,
+            isLiked = person.name in likedPeople,
+            onLike = { onLike(person) },
+            onDismiss = { selectedPerson = null }
+        )
+    }
 }
 
 @Composable
-private fun PersonCard(person: SamplePerson) {
+private fun PersonCard(
+    person: SamplePerson,
+    isLiked: Boolean,
+    onView: () -> Unit,
+    onLike: () -> Unit
+) {
     Card(
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(24.dp),
@@ -334,12 +422,53 @@ private fun PersonCard(person: SamplePerson) {
                     overflow = TextOverflow.Ellipsis)
                 Spacer(Modifier.height(14.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    OutlinedButton(onClick = { }, modifier = Modifier.weight(1f)) { Text(stringResource(R.string.view_profile)) }
+                    OutlinedButton(onClick = onView, modifier = Modifier.weight(1f)) { Text(stringResource(R.string.view_profile)) }
                     Button(
-                        onClick = { },
+                        onClick = onLike,
                         modifier = Modifier.weight(1f),
-                        colors = ButtonDefaults.buttonColors(containerColor = Violet)
-                    ) { Text(stringResource(R.string.like)) }
+                        colors = ButtonDefaults.buttonColors(containerColor = if (isLiked) Pink else Violet)
+                    ) { Text(if (isLiked) stringResource(R.string.liked) else stringResource(R.string.like)) }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun PersonDetailDialog(
+    person: SamplePerson,
+    isLiked: Boolean,
+    onLike: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    Dialog(onDismissRequest = onDismiss) {
+        Card(
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(24.dp),
+            colors = CardDefaults.cardColors(containerColor = Panel)
+        ) {
+            Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Box(
+                    Modifier.fillMaxWidth().height(130.dp).clip(RoundedCornerShape(18.dp))
+                        .background(Brush.linearGradient(listOf(person.accent, Color(0xFF30243E)))),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(person.initials, color = Color.White, fontSize = 42.sp, fontWeight = FontWeight.Bold)
+                }
+                Text("${person.name}, ${person.age}", fontSize = 24.sp, fontWeight = FontWeight.Bold)
+                Text(person.identity, color = Violet)
+                Text(person.distance, color = Muted, fontSize = 12.sp)
+                Divider(color = Color(0xFF51465F))
+                Text(stringResource(R.string.about_person), fontWeight = FontWeight.SemiBold)
+                Text(person.bio, color = Muted, lineHeight = 20.sp)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(onClick = onDismiss, modifier = Modifier.weight(1f)) {
+                        Text(stringResource(R.string.close))
+                    }
+                    Button(onClick = onLike, modifier = Modifier.weight(1f),
+                        colors = ButtonDefaults.buttonColors(containerColor = if (isLiked) Pink else Violet)) {
+                        Text(if (isLiked) stringResource(R.string.liked) else stringResource(R.string.like))
+                    }
                 }
             }
         }
@@ -362,12 +491,44 @@ private fun EmptyState(title: String, message: String, symbol: String) {
 }
 
 @Composable
-private fun LikesScreen() {
-    EmptyState(
-        stringResource(R.string.likes_empty_title),
-        stringResource(R.string.likes_empty_message),
-        "♡"
-    )
+private fun LikesScreen(people: List<SamplePerson>, onUnlike: (SamplePerson) -> Unit) {
+    if (people.isEmpty()) {
+        EmptyState(
+            stringResource(R.string.likes_empty_title),
+            stringResource(R.string.likes_empty_message),
+            "♡"
+        )
+    } else {
+        LazyColumn(
+            modifier = Modifier.fillMaxSize().padding(horizontal = 20.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
+            contentPadding = PaddingValues(vertical = 20.dp)
+        ) {
+            item {
+                Text(stringResource(R.string.tab_likes), fontSize = 26.sp, fontWeight = FontWeight.Bold)
+                Text(stringResource(R.string.likes_saved_notice), color = Muted, fontSize = 12.sp)
+            }
+            items(people, key = { it.name }) { person ->
+                Card(
+                    modifier = Modifier.fillMaxWidth(),
+                    colors = CardDefaults.cardColors(containerColor = Panel),
+                    shape = RoundedCornerShape(16.dp)
+                ) {
+                    Row(Modifier.fillMaxWidth().padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Box(Modifier.size(48.dp).clip(CircleShape).background(person.accent), contentAlignment = Alignment.Center) {
+                            Text(person.initials, fontSize = 22.sp, fontWeight = FontWeight.Bold)
+                        }
+                        Spacer(Modifier.width(12.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text("${person.name}, ${person.age}", fontWeight = FontWeight.Bold)
+                            Text(person.identity, color = Muted, fontSize = 12.sp)
+                        }
+                        TextButton(onClick = { onUnlike(person) }) { Text(stringResource(R.string.remove), color = Pink) }
+                    }
+                }
+            }
+        }
+    }
 }
 
 @Composable
