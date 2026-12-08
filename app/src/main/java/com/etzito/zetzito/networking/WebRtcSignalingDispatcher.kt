@@ -49,6 +49,7 @@ class WebRtcSignalingDispatcher(
             } finally {
                 if (!closed) {
                     closed = true
+                    peer.close()
                     listener.onClosed()
                 }
             }
@@ -101,7 +102,14 @@ class WebRtcSignalingDispatcher(
     }
 
     private fun handleIncoming(raw: String) {
-        val message = try { SignalingMessage.fromJson(raw) } catch (error: Exception) {
+        val message = try {
+            val json = JSONObject(raw)
+            if (json.optString("type") == "ERROR") {
+                listener.onSignalingError(json.optString("detail", json.optString("code", "Server signaling error")))
+                return
+            }
+            SignalingMessage.fromJson(raw)
+        } catch (error: Exception) {
             listener.onSignalingError("Invalid signaling message: ${error.message ?: "parse error"}")
             return
         }
