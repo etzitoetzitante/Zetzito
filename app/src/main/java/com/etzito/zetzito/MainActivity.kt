@@ -1255,28 +1255,32 @@ private fun PreferencesScreen(
                                         runCatching { manager.getLastKnownLocation(provider) }.getOrNull()?.let { it.latitude to it.longitude }
                                     }
                                 } else null
-                                val publicProfile = PublicDiscoveryProfile(
-                                    userId = identity.userId,
-                                    displayName = saved.name.take(40),
-                                    age = age,
-                                    city = saved.city.takeIf { it.isNotBlank() }?.take(80),
-                                    countryCode = country,
-                                    approximateDistanceKm = null,
-                                    lastActiveAtEpochMillis = System.currentTimeMillis(),
-                                    presenceState = PresenceState.RECENTLY_ACTIVE,
-                                    publicKeyBase64 = identity.publicKeyBase64
-                                )
-                                client = GlobalDirectoryClient(directoryServerUrl, identityManager)
-                                client.publishProfile(
-                                    profile = publicProfile,
-                                    showNearby = publishNearby && location != null,
-                                    showCountry = publishCountry,
-                                    latitude = location?.first,
-                                    longitude = location?.second
-                                )
-                                directoryPublishStatus = if (publishNearby && location == null) {
-                                    "Perfil publicado por país. No se encontró ubicación aproximada; la búsqueda cercana quedó apagada."
-                                } else "Tu perfil público quedó registrado en el directorio."
+                                if (publishNearby && location == null && !publishCountry) {
+                                    directoryPublishStatus = "No se encontró ubicación aproximada. Activa la visibilidad por país o concede ubicación aproximada e inténtalo de nuevo."
+                                } else {
+                                    val publicProfile = PublicDiscoveryProfile(
+                                        userId = identity.userId,
+                                        displayName = saved.name.take(40),
+                                        age = age,
+                                        city = saved.city.takeIf { it.isNotBlank() }?.take(80),
+                                        countryCode = country,
+                                        approximateDistanceKm = null,
+                                        lastActiveAtEpochMillis = System.currentTimeMillis(),
+                                        presenceState = PresenceState.RECENTLY_ACTIVE,
+                                        publicKeyBase64 = identity.publicKeyBase64
+                                    )
+                                    client = GlobalDirectoryClient(directoryServerUrl, identityManager)
+                                    client.publishProfile(
+                                        profile = publicProfile,
+                                        showNearby = publishNearby && location != null,
+                                        showCountry = publishCountry,
+                                        latitude = location?.first,
+                                        longitude = location?.second
+                                    )
+                                    directoryPublishStatus = if (publishNearby && location == null) {
+                                        "Perfil publicado con visibilidad por país. La búsqueda cercana quedó apagada porque no se encontró ubicación aproximada."
+                                    } else "Tu perfil público quedó registrado en el directorio."
+                                }
                             }
                         } catch (error: Exception) {
                             directoryPublishStatus = "No se pudo publicar: " + (error.message ?: "error desconocido")
