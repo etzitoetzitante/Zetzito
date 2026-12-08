@@ -116,7 +116,7 @@ The Android app now declares:
 - Ktor Client with the OkHttp engine and WebSockets for a future secure signaling connection.
 - The native Android WebRTC SDK (io.github.webrtc-sdk:android) for peer connections and data channels.
 
-These dependencies are foundations only. No signaling URL, server, STUN/TURN credentials, peer connection, or remote chat transport is configured yet. The app must not show remote users as reachable until a live session lease confirms it.
+The Ktor and WebRTC client foundations and a peer-session coordinator now exist. No production signaling URL, STUN/TURN credentials, or global discovery directory is configured yet. The app must not show remote users as reachable until a live session lease confirms it.
 
 ### Planned remote handshake
 
@@ -143,7 +143,7 @@ The selected dependency versions are intentionally conservative for the reposito
 
 Do not place chat text, album metadata, image bytes, video bytes, passwords, private keys, or long-lived TURN credentials in signaling payloads. SDP and ICE can expose network metadata; retain them only as long as needed for negotiation and do not log them.
 
-**Current implementation status:** `signaling-server/` now contains a standalone Ktor Server project with a WebSocket rendezvous endpoint at `/v1/signaling`, a `/health` route, Android-Keystore-compatible ECDSA challenge verification, in-memory peer sessions, explicit request/accept/reject routing, short-lived rooms, frame limits, nonce-based ECDSA device authentication, message expiry/replay-ID checks, and a basic per-device request rate limit. It is not deployed, has not been built or penetration-tested, and is not production-ready. The Android `KtorSignalingClient.connect()` now expects the challenge, signs it with `DeviceIdentityManager`, and waits for `AUTH_OK`. It has not yet been tested against a deployed server. No WebRTC peer connection or remote chat transport is active.
+**Current implementation status:** `signaling-server/` now contains a standalone Ktor Server project with a WebSocket rendezvous endpoint at `/v1/signaling`, a `/health` route, Android-Keystore-compatible ECDSA challenge verification, in-memory peer sessions, explicit request/accept/reject routing, short-lived rooms, frame limits, nonce-based ECDSA device authentication, message expiry/replay-ID checks, and a basic per-device request rate limit. It is not deployed, has not been built or penetration-tested, and is not production-ready. The Android `KtorSignalingClient.connect()` expects the challenge, signs it with `DeviceIdentityManager`, and waits for `AUTH_OK`. It has not yet been tested against a deployed server. WebRTC peer negotiation and chat protocol code now exist, but no live remote chat is active.
 ### Standalone signaling server
 
 The server is deliberately kept outside the Android Gradle settings so it does not interfere with CodeAssist's Android app sync. It can be built/deployed independently from `signaling-server/`.
@@ -175,13 +175,13 @@ This class intentionally does not request camera or microphone permissions and d
 4. The peer manager queues remote ICE candidates that arrive before the remote SDP has been set.
 5. Persist received chat messages locally and enforce blocking, consent, rate limits, and message-size policy at the application layer.
 
-The manager is not yet wired to the UI, signaling dispatcher, or local chat persistence. It has not yet been compiled in CodeAssist or tested between physical devices. A successful DataChannel connection is not proof of the remote human's identity; the application-level peer challenge is still mandatory.
+The peer manager is now wired to the signaling dispatcher and peer-authentication flow through `PeerConnectionCoordinator`, but is not yet connected to the Compose chat UI or local message persistence. It has not yet been compiled in CodeAssist or tested between physical devices. A successful DataChannel connection is not proof of the remote human's identity; the application-level peer challenge is mandatory.
 
 ### Peer identity authentication primitive
 
 `networking/PeerIdentityAuthenticator.kt` now creates fresh 256-bit challenges bound to the signaling session and both device IDs. The responding device signs the canonical challenge fields with its Android Keystore key. The verifier checks the response against the public key and device ID obtained from the trusted discovery record, and consumes the pending challenge after successful verification. Each side must initiate and verify its own challenge for mutual authentication.
 
-This helper is not yet wired into a connection coordinator or chat UI. Until that integration exists, the app must not treat a connected WebRTC DataChannel as an authenticated conversation. It has not yet been compiled or exercised between two physical devices.
+The helper is wired into `PeerConnectionCoordinator`, which requires mutual verification before allowing chat sends or delivering received text to its listener. The coordinator is not yet connected to the Compose chat UI and has not been compiled or exercised between two physical devices.
 
 
 ### Coordinated peer sessions
