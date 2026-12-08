@@ -191,11 +191,12 @@ private fun ZetzitoApp() {
     val directoryPrefs = remember { context.getSharedPreferences("zetzito_directory", Context.MODE_PRIVATE) }
     var directoryServerUrl by remember { mutableStateOf(directoryPrefs.getString("server_url", "") ?: "") }
     fun withdrawDirectoryListing() {
-        if (directoryServerUrl.startsWith("https://", true)) {
+        val serverUrl = directoryServerUrl
+        if (serverUrl.startsWith("https://", true)) {
             appScope.launch {
                 val identity = runCatching { DeviceIdentityManager().getOrCreateIdentity() }.getOrNull()
                 if (identity != null) {
-                    val client = runCatching { GlobalDirectoryClient(directoryServerUrl) }.getOrNull()
+                    val client = runCatching { GlobalDirectoryClient(serverUrl) }.getOrNull()
                     if (client != null) {
                         runCatching { client.stopPublishing(identity.userId) }
                         client.close()
