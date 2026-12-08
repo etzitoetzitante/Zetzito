@@ -247,6 +247,13 @@ private fun ZetzitoApp() {
                         directoryServerUrl = directoryServerUrl,
                         profileVisible = profileVisible,
                         showActivityStatus = showActivityStatus,
+                        onBlock = { userId, displayName ->
+                            blockedPeople = blockedPeople + userId + displayName
+                            privacyPrefs.edit().putStringSet("blocked_people", blockedPeople).apply()
+                            likedPeople = likedPeople - userId - displayName
+                            context.getSharedPreferences(DISCOVERY_PREFS, Context.MODE_PRIVATE).edit()
+                                .putStringSet("liked_people", likedPeople).apply()
+                        },
                         onLike = { person ->
                             val likeKey = person.userId ?: person.name
                             val updated = if (likeKey in likedPeople) likedPeople - likeKey else likedPeople + likeKey
@@ -373,6 +380,7 @@ private fun DiscoverScreen(
     directoryServerUrl: String,
     profileVisible: Boolean,
     showActivityStatus: Boolean,
+    onBlock: (String, String) -> Unit,
     onLike: (SamplePerson) -> Unit
 ) {
     val context = androidx.compose.ui.platform.LocalContext.current
@@ -532,6 +540,10 @@ private fun DiscoverScreen(
                     onView = { selectedPerson = cardPerson },
                     onLike = { onLike(cardPerson) }
                 )
+                TextButton(
+                    onClick = { onBlock(remote.userId, remote.displayName) },
+                    modifier = Modifier.align(Alignment.End)
+                ) { Text("Bloquear perfil", color = Pink, fontSize = 11.sp) }
             }
         }
         if (filteredPeople.isEmpty()) {
