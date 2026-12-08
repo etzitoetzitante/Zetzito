@@ -44,6 +44,10 @@ import android.widget.ImageView
 import android.widget.VideoView
 import android.media.MediaMetadataRetriever
 import com.etzito.zetzito.security.DeviceIdentityManager
+import com.etzito.zetzito.discovery.NsdLocalDiscoveryDataSource
+import com.etzito.zetzito.discovery.PublicDiscoveryProfile
+import com.etzito.zetzito.discovery.PresenceState
+import kotlinx.coroutines.launch
 
 private val Ink = Color(0xFF100D18)
 private val Panel = Color(0xFF1D1828)
@@ -926,8 +930,15 @@ private fun PreferencesScreen(
 ) {
     val context = androidx.compose.ui.platform.LocalContext.current
     val identityManager = remember { DeviceIdentityManager() }
+    val localDiscovery = remember { NsdLocalDiscoveryDataSource(context) }
+    val coroutineScope = rememberCoroutineScope()
+    var localPeers by remember { mutableStateOf<List<PublicDiscoveryProfile>>(emptyList()) }
+    var localDiscoveryStatus by remember { mutableStateOf("El descubrimiento local está apagado hasta que lo inicies.") }
     var deviceIdentity by remember { mutableStateOf<DeviceIdentityManager.Identity?>(null) }
     var identityStatus by remember { mutableStateOf("La identidad se crea y permanece en este teléfono.") }
+    DisposableEffect(localDiscovery) {
+        onDispose { localDiscovery.close() }
+    }
     val currentTag = AppCompatDelegate.getApplicationLocales().toLanguageTags()
     val selectedTag = currentTag
     val languages = listOf(
@@ -1004,6 +1015,93 @@ private fun PreferencesScreen(
             "Este ID identifica esta instalación, no una cuenta personal. No se publica ni se envía a ningún servidor en esta etapa.",
             color = Muted, fontSize = 11.sp, lineHeight = 16.sp
         )
+        Spacer(Modifier.height(20.dp))
+        HorizontalDivider(color = Panel)
+        Spacer(Modifier.height(18.dp))
+        Text("Prueba entre teléfonos (misma Wi-Fi)", fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
+        Text(
+            "Anuncia una ficha pública básica para que otro Zetzito en la misma red pueda encontrar este dispositivo. No comparte álbumes ni conversaciones.",
+            color = Muted, fontSize = 12.sp, lineHeight = 17.sp
+        )
+        Button(
+            onClick = {
+                coroutineScope.launch {
+                    try {
+                        val saved = loadProfile(context)
+                        val age = saved.age.toIntOrNull()
+                        if (saved.name.isBlank() || age == null || age < 18) {
+                            localDiscoveryStatus = "Completa tu nombre y confirma una edad de 18 años o más en Editar perfil antes de anunciarte."
+                        } else {
+                            val identity = identityManager.getOrCreateIdentity()
+                            val country = java.util.Locale.getDefault().country.uppercase(java.util.Locale.ROOT).ifBlank { "MX" }
+                            val publicProfile = PublicDiscoveryProfile(
+                                userId = identity.userId,
+                                displayName = saved.name.take(48),
+                                age = age,
+                                city = saved.city.takeIf { it.isNotBlank() }?.take(48),
+                                countryCode = country,
+                                approximateDistanceKm = null,
+                                lastActiveAtEpochMillis = System.currentTimeMillis(),
+                                presenceState = PresenceState.RECENTLY_ACTIVE,
+                                publicKeyBase64 = identity.publicKeyBase64
+                            )
+                            localDiscovery.publishOnLocalNetwork(publicProfile)
+                            localDiscoveryStatus = "Tu dispositivo está anunciándose en esta red Wi-Fi."
+                        }
+                    } catch (error: Exception) {
+                        localDiscoveryStatus = "No se pudo anunciar el dispositivo: " + (error.message ?: "error desconocido")
+                    }
+                }
+            },
+            modifier = Modifier.fillMaxWidth(),
+            colors = ButtonDefaults.buttonColors(containerColor = Violet)
+        ) { Text("Anunciar mi dispositivo") }
+        OutlinedButton(
+            onClick = {
+                coroutineScope.launch {
+                    localDiscoveryStatus = "Buscando otros dispositivos Zetzito en esta Wi-Fi…"
+                    try {
+                        localPeers = localDiscovery.discoverOnLocalNetwork(30)
+                        localDiscoveryStatus = if (localPeers.isEmpty()) {
+                            "No encontramos otros dispositivos. Comprueba que ambos estén en la misma Wi-Fi y anunciándose."
+                        } else {
+                            "Encontramos " + localPeers.size + " dispositivo(s) Zetzito."
+                        }
+                    } catch (error: Exception) {
+                        localDiscoveryStatus = "Falló la búsqueda local: " + (error.message ?: "error desconocido")
+                    }
+                }
+            },
+            modifier = Modifier.fillMaxWidth()
+        ) { Text("Buscar dispositivos cercanos") }
+        OutlinedButton(
+            onClick = {
+                coroutineScope.launch {
+                    try {
+                        val identity = identityManager.getOrCreateIdentity()
+                        localDiscovery.stopPublishing(identity.userId)
+                        localDiscoveryStatus = "Dejaste de anunciar este dispositivo."
+                    } catch (error: Exception) {
+                        localDiscoveryStatus = "No se pudo detener el anuncio: " + (error.message ?: "error desconocido")
+                    }
+                }
+            },
+            modifier = Modifier.fillMaxWidth()
+        ) { Text("Dejar de anunciarme") }
+        Text(localDiscoveryStatus, color = Muted, fontSize = 11.sp, lineHeight = 16.sp)
+        localPeers.forEach { peer ->
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                colors = CardDefaults.cardColors(containerColor = Panel),
+                shape = RoundedCornerShape(14.dp)
+            ) {
+                Column(Modifier.padding(14.dp)) {
+                    Text(peer.displayName + ", " + peer.age, fontWeight = FontWeight.SemiBold)
+                    Text(peer.city ?: peer.countryCode, color = Muted, fontSize = 12.sp)
+                    Text("ID: " + peer.userId.take(16) + "…", color = Muted, fontSize = 10.sp)
+                }
+            }
+        }
         Spacer(Modifier.height(24.dp))
         HorizontalDivider(color = Panel)
         Spacer(Modifier.height(18.dp))
