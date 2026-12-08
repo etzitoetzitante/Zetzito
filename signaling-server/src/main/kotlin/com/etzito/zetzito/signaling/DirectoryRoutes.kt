@@ -419,8 +419,7 @@ fun Route.directoryRoutes() {
         }
 
         delete("/admin/staff/{userId}") {
-            val raw = call.receiveText()
-            if (raw.length > 512) return@delete call.respondText("Payload too large", status = io.ktor.http.HttpStatusCode.PayloadTooLarge)
+            val raw = ""
             val target = call.parameters["userId"] ?: return@delete call.respondText("Missing user ID", status = io.ktor.http.HttpStatusCode.BadRequest)
             if (!target.matches(Regex("^[a-f0-9]{64}$"))) return@delete call.respondText("Invalid user ID", status = io.ktor.http.HttpStatusCode.BadRequest)
             val auth = authenticateDirectoryRequest(call, "DELETE", "/v1/directory/admin/staff/$target", raw) ?: return@delete
