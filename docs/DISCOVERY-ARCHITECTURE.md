@@ -98,7 +98,7 @@ WebRTC transport encryption alone does not replace application-level identity ve
 - Discovery runs as a short foreground call and is not a background-presence guarantee.
 - This transport does not discover devices across the internet or across different Wi-Fi networks.
 
-The UI and lifecycle integration still need to be added and tested on two physical Android devices. Android local-network restrictions may vary by OS version and device vendor.
+The initial controls are available in Profile → Preferences: announce this device, search the same Wi-Fi, and stop announcing. Publishing checks profile visibility, activity visibility, and an 18+ profile. The advertiser is closed when the Preferences screen leaves composition. This UI and transport have not yet been compiled or tested on two physical Android devices. Android local-network restrictions may vary by OS version and device vendor.
 
 ## Current code foundation
 
@@ -106,5 +106,6 @@ The UI and lifecycle integration still need to be added and tested on two physic
 - `PresencePolicy.kt`: 24-hour eligibility policy separated from reachability.
 - `DiscoveryRepository.kt`: common repository contract.
 - `DiscoveryDataSources.kt`: local and global transport contracts.
+- `NsdLocalDiscoveryDataSource.kt`: initial same-Wi-Fi NSD advertiser/browser with public-key fingerprint and 24-hour eligibility checks.
 
 No live discovery, signaling, backend, or P2P connection is active yet.
