@@ -2,10 +2,14 @@ package com.etzito.zetzito
 
 import android.app.Activity
 import android.content.Context
+import android.Manifest
+import android.content.pm.PackageManager
+import android.location.LocationManager
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.appcompat.app.AppCompatDelegate
 import androidx.core.os.LocaleListCompat
+import androidx.core.content.ContextCompat
 import androidx.activity.compose.setContent
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -46,6 +50,7 @@ import android.media.MediaMetadataRetriever
 import com.etzito.zetzito.security.DeviceIdentityManager
 import com.etzito.zetzito.security.EncryptedLocalChatStore
 import com.etzito.zetzito.discovery.NsdLocalDiscoveryDataSource
+import com.etzito.zetzito.discovery.GlobalDirectoryClient
 import com.etzito.zetzito.discovery.PublicDiscoveryProfile
 import com.etzito.zetzito.discovery.PresenceState
 import kotlinx.coroutines.launch
@@ -138,7 +143,8 @@ private data class SamplePerson(
     val distance: String,
     val initials: String,
     val bio: String,
-    val accent: Color
+    val accent: Color,
+    val userId: String? = null
 )
 
 private val samplePeople = listOf(
@@ -181,6 +187,8 @@ private fun ZetzitoApp() {
     var profileVisible by remember { mutableStateOf(privacyPrefs.getBoolean("profile_visible", true)) }
     var allowMessages by remember { mutableStateOf(privacyPrefs.getBoolean("allow_messages", true)) }
     var showDistance by remember { mutableStateOf(privacyPrefs.getBoolean("show_distance", false)) }
+    val directoryPrefs = remember { context.getSharedPreferences("zetzito_directory", Context.MODE_PRIVATE) }
+    var directoryServerUrl by remember { mutableStateOf(directoryPrefs.getString("server_url", "") ?: "") }
     var likedPeople by remember { mutableStateOf(context.getSharedPreferences(DISCOVERY_PREFS, Context.MODE_PRIVATE).getStringSet("liked_people", emptySet())?.toSet() ?: emptySet()) }
     var selectedAlbum by remember { mutableStateOf("private") }
     var privateMedia by remember { mutableStateOf(loadAlbumMedia(context, "private")) }
@@ -236,8 +244,12 @@ private fun ZetzitoApp() {
                     AppTab.Discover -> DiscoverScreen(
                         likedPeople = likedPeople,
                         blockedPeople = blockedPeople,
+                        directoryServerUrl = directoryServerUrl,
+                        profileVisible = profileVisible,
+                        showActivityStatus = showActivityStatus,
                         onLike = { person ->
-                            val updated = if (person.name in likedPeople) likedPeople - person.name else likedPeople + person.name
+                            val likeKey = person.userId ?: person.name
+                            val updated = if (likeKey in likedPeople) likedPeople - likeKey else likedPeople + likeKey
                             likedPeople = updated
                             context.getSharedPreferences(DISCOVERY_PREFS, Context.MODE_PRIVATE).edit().putStringSet("liked_people", updated).apply()
                         }
@@ -313,6 +325,11 @@ private fun ZetzitoApp() {
                             PreferencesScreen(
                                 onBack = { preferencesOpen = false },
                                 lastActive = lastActive,
+                                directoryServerUrl = directoryServerUrl,
+                                onDirectoryServerUrlChange = { value ->
+                                    directoryServerUrl = value
+                                    directoryPrefs.edit().putString("server_url", value.trim()).apply()
+                                },
                                 showActivityStatus = showActivityStatus,
                                 notifyLikes = notifyLikes,
                                 notifyMessages = notifyMessages,
@@ -523,7 +540,7 @@ private fun DiscoverScreen(
             items(filteredPeople, key = { it.name }) { person ->
                 PersonCard(
                     person = person,
-                    isLiked = person.name in likedPeople,
+                    isLiked = (person.userId ?: person.name) in likedPeople || person.name in likedPeople,
                     onView = { selectedPerson = person },
                     onLike = { onLike(person) }
                 )
@@ -571,7 +588,7 @@ private fun DiscoverScreen(
     selectedPerson?.let { person ->
         PersonDetailDialog(
             person = person,
-            isLiked = person.name in likedPeople,
+            isLiked = (person.userId ?: person.name) in likedPeople || person.name in likedPeople,
             onLike = { onLike(person) },
             onDismiss = { selectedPerson = null }
         )
