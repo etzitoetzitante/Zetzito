@@ -23,7 +23,8 @@ import java.util.UUID
 class GlobalDirectoryClient(
     private val serverBaseUrl: String,
     private val identityManager: DeviceIdentityManager = DeviceIdentityManager(),
-    private val httpClient: HttpClient = HttpClient(OkHttp)
+    private val httpClient: HttpClient = HttpClient(OkHttp),
+    private val locationProvider: (suspend () -> Pair<Double, Double>?)? = null
 ) : GlobalDiscoveryDataSource, AutoCloseable {
 
     init {
@@ -65,7 +66,9 @@ class GlobalDirectoryClient(
     ): List<PublicDiscoveryProfile> {
         require(radiusKm in 1..500)
         require(limit in 1..50)
-        throw IllegalStateException("Nearby search requires explicit coordinates; use discoverNearby(latitude, longitude, radiusKm, limit)")
+        val location = locationProvider?.invoke()
+            ?: throw IllegalStateException("Nearby discovery requires location permission and an available location provider")
+        return discoverNearby(location.first, location.second, radiusKm, limit)
     }
 
     suspend fun discoverNearby(
