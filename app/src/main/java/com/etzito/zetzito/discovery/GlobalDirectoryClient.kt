@@ -173,6 +173,39 @@ class GlobalDirectoryClient(
     suspend fun checkAdministratorAccess(): Boolean =
         runCatching { fetchModerationReports("ALL"); true }.getOrDefault(false)
 
+    suspend fun checkOwnerAccess(): Boolean =
+        runCatching {
+            signedRequest(HttpMethod.Get, "/v1/directory/admin/staff", "")
+            true
+        }.getOrDefault(false)
+
+    suspend fun fetchModerators(): List<JSONObject> {
+        val array = JSONArray(signedRequest(HttpMethod.Get, "/v1/directory/admin/staff", ""))
+        return buildList {
+            for (index in 0 until array.length()) array.optJSONObject(index)?.let { add(it) }
+        }
+    }
+
+    suspend fun createModeratorInvite(): Pair<String, Long> {
+        val response = JSONObject(signedRequest(
+            HttpMethod.Post,
+            "/v1/directory/admin/staff/invites",
+            "{}"
+        ))
+        return response.getString("code") to response.getLong("expiresAt")
+    }
+
+    suspend fun acceptModeratorInvite(code: String) {
+        require(code.trim().length in 20..80)
+        val body = JSONObject().put("code", code.trim()).toString()
+        signedRequest(HttpMethod.Post, "/v1/directory/admin/staff/accept", body)
+    }
+
+    suspend fun revokeModerator(userId: String) {
+        require(userId.matches(Regex("^[a-f0-9]{64}$")))
+        signedRequest(HttpMethod.Delete, "/v1/directory/admin/staff/$userId", "")
+    }
+
     override suspend fun publishActivity(userId: String, lastActiveAtEpochMillis: Long) {
         val identity = identityManager.getOrCreateIdentity()
         require(userId == identity.userId) { "Cannot publish activity for another device" }
