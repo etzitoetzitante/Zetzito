@@ -78,4 +78,14 @@
     <string name="tab_profile">Perfil</string>
     <string name="age_years">%1$s años</string>
     <string name="files_count">%1$d archivos</string>
+    <string name="language_system_default">Idioma del dispositivo</string>
+    <string name="language_spanish">Español</string>
+    <string name="language_english">Inglés</string>
+    <string name="language_french">Francés</string>
+    <string name="language_portuguese">Portugués</string>
+    <string name="language_german">Alemán</string>
+    <string name="language_italian">Italiano</string>
+    <string name="language_title">Idioma de la aplicación</string>
+    <string name="language_description">Elige el idioma de Zetzito. Si seleccionas el idioma del dispositivo, la app lo detectará automáticamente y usará español si no está disponible.</string>
+    <string name="language_restart_note">El cambio se aplica automáticamente. Algunas pantallas pueden reiniciarse.</string>
 </resources>
