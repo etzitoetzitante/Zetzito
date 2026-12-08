@@ -58,6 +58,7 @@ fun main() {
             webSocket("/v1/signaling") {
                 handleSignalingSocket()
             }
+            directoryRoutes()
         }
     }.start(wait = true)
 }
