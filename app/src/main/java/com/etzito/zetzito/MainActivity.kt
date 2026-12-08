@@ -273,7 +273,8 @@ private fun ZetzitoApp() {
                         },
                         onLike = { person ->
                             val likeKey = person.userId ?: person.name
-                            val updated = if (likeKey in likedPeople) likedPeople - likeKey else likedPeople + likeKey
+                            val isAlreadyLiked = likeKey in likedPeople || person.name in likedPeople
+                            val updated = if (isAlreadyLiked) likedPeople - likeKey - person.name else likedPeople + likeKey + person.name
                             likedPeople = updated
                             context.getSharedPreferences(DISCOVERY_PREFS, Context.MODE_PRIVATE).edit().putStringSet("liked_people", updated).apply()
                         }
