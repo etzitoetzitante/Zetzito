@@ -534,16 +534,18 @@ private fun DiscoverScreen(
                     accent = Color(0xFF7656A8),
                     userId = remote.userId
                 )
-                PersonCard(
-                    person = cardPerson,
-                    isLiked = (remote.userId in likedPeople) || (remote.displayName in likedPeople),
-                    onView = { selectedPerson = cardPerson },
-                    onLike = { onLike(cardPerson) }
-                )
-                TextButton(
-                    onClick = { onBlock(remote.userId, remote.displayName) },
-                    modifier = Modifier.align(Alignment.End)
-                ) { Text("Bloquear perfil", color = Pink, fontSize = 11.sp) }
+                Column(Modifier.fillMaxWidth()) {
+                    PersonCard(
+                        person = cardPerson,
+                        isLiked = (remote.userId in likedPeople) || (remote.displayName in likedPeople),
+                        onView = { selectedPerson = cardPerson },
+                        onLike = { onLike(cardPerson) }
+                    )
+                    TextButton(
+                        onClick = { onBlock(remote.userId, remote.displayName) },
+                        modifier = Modifier.align(Alignment.End)
+                    ) { Text("Bloquear perfil", color = Pink, fontSize = 11.sp) }
+                }
             }
         }
         if (filteredPeople.isEmpty()) {
