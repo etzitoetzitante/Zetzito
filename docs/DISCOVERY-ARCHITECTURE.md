@@ -109,3 +109,28 @@ The initial controls are available in Profile → Preferences: announce this dev
 - `NsdLocalDiscoveryDataSource.kt`: initial same-Wi-Fi NSD advertiser/browser with public-key fingerprint and 24-hour eligibility checks.
 
 No live discovery, signaling, backend, or P2P connection is active yet.
+
+## Remote connection implementation foundation
+
+The Android app now declares:
+- Ktor Client with the OkHttp engine and WebSockets for a future secure signaling connection.
+- The native Android WebRTC SDK (io.github.webrtc-sdk:android) for peer connections and data channels.
+
+These dependencies are foundations only. No signaling URL, server, STUN/TURN credentials, peer connection, or remote chat transport is configured yet. The app must not show remote users as reachable until a live session lease confirms it.
+
+### Planned remote handshake
+
+1. The client opens a TLS-protected WebSocket to the Zetzito signaling service using Ktor.
+2. The service forwards only rendezvous messages: connection request/acceptance, SDP offer/answer, and ICE candidates.
+3. Both users explicitly accept the connection.
+4. Each device signs a fresh challenge with its Android Keystore identity; the peer verifies the signature against the discovered public key. Nonces, expiry, replay protection, and timeouts are mandatory.
+5. WebRTC uses ICE with STUN and authenticated TURN credentials. Direct peer-to-peer is preferred; TURN relays packets when NAT/firewall rules prevent a direct path.
+6. Text chat is sent over an authenticated WebRTC DataChannel. Message history stays local on each device.
+
+TURN is a relay, so a fallback connection may traverse infrastructure even though no conversation database is used. TURN credentials must be short-lived and must never be hardcoded in the APK. STUN/TURN operators can observe connection metadata such as IP addresses; document this clearly.
+
+### Deployment boundary
+
+Ktor Client is part of the Android app. The signaling service is a separate deployment (for example, a small Ktor Server process on a host controlled by the project). Ktor signaling is not a substitute for STUN/TURN. A coturn deployment or managed ICE service is needed for reliable connectivity across restrictive networks. The service should authenticate clients, authorize each peer pair, enforce rate limits, expire rooms quickly, and avoid logging SDP/ICE payloads longer than operationally necessary.
+
+The selected dependency versions are intentionally conservative for the repository's current Kotlin 2.0.21 toolchain. Re-evaluate them together before upgrading Kotlin or Android Gradle Plugin.
