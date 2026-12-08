@@ -215,6 +215,7 @@ The standalone Ktor server now includes a first in-memory directory API in
 - `POST /v1/directory/nearby`: accepts a coarse location query and radius,
   returning approximate distances for opted-in profiles.
 - `DELETE /v1/directory/profile`: removes the authenticated device's listing.
+- `POST /v1/directory/block` and `DELETE /v1/directory/block`: block or unblock a device ID. Country and nearby searches hide profiles when either side has blocked the other.
 
 Directory HTTP calls use proof-of-possession signatures from the device
 Keystore. Each request signs the HTTP method, canonical path, timestamp,
