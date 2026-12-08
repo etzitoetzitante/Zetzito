@@ -4,6 +4,7 @@ import io.ktor.server.application.*
 import io.ktor.server.engine.embeddedServer
 import io.ktor.server.netty.Netty
 import io.ktor.server.routing.*
+import io.ktor.server.response.*
 import io.ktor.server.websocket.*
 import io.ktor.websocket.*
 import kotlinx.serialization.json.*
@@ -47,7 +48,6 @@ fun main() {
             pingPeriod = 20.seconds
             timeout = 30.seconds
             maxFrameSize = MAX_FRAME_CHARS.toLong()
-            masking = false
         }
         routing {
             get("/health") {
