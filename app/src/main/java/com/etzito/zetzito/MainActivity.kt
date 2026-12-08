@@ -1,5 +1,6 @@
 package com.etzito.zetzito
 
+import android.app.Activity
 import android.content.Context
 import android.os.Bundle
 import androidx.activity.ComponentActivity
@@ -141,6 +142,7 @@ class MainActivity : ComponentActivity() {
 private fun ZetzitoApp() {
     var selectedTab by remember { mutableStateOf(AppTab.Discover) }
     val context = androidx.compose.ui.platform.LocalContext.current
+    val activity = context as? Activity
     var profile by remember { mutableStateOf(loadProfile(context)) }
     var editingProfile by remember { mutableStateOf(false) }
     var managingAlbums by remember { mutableStateOf(false) }
@@ -161,6 +163,14 @@ private fun ZetzitoApp() {
             privateMedia = updated
             saveAlbumMedia(context, "private", updated)
         }
+    }
+
+    SideEffect {
+        val protectPrivateAlbum = selectedTab == AppTab.Profile && managingAlbums && selectedAlbum == "private"
+        activity?.window?.setFlags(
+            if (protectPrivateAlbum) android.view.WindowManager.LayoutParams.FLAG_SECURE else 0,
+            android.view.WindowManager.LayoutParams.FLAG_SECURE
+        )
     }
 
     MaterialTheme(colorScheme = ZetzitoColors) {
@@ -575,7 +585,7 @@ private fun AlbumScreen(
         )
         Text(
             if (isPublic) "Contenido destinado a mostrarse en tu perfil cuando se habilite la conexión entre usuarios."
-            else "Solo tú puedes acceder a este contenido desde tu dispositivo. No aparece en tu perfil público.",
+            else "Solo tú puedes verlo. No aparece en tu perfil y estará destinado a compartirse únicamente por mensaje.",
             color = Muted, fontSize = 12.sp, lineHeight = 17.sp
         )
         Spacer(Modifier.height(14.dp))
@@ -593,7 +603,7 @@ private fun AlbumScreen(
                 EmptyState(
                     if (isPublic) "Tu álbum público está vacío" else "Tu álbum privado está vacío",
                     if (isPublic) "Agrega aquí únicamente las fotos y vídeos que quieras mostrar en tu perfil."
-                    else "Tus archivos personales se quedan en este espacio privado.",
+                    else "Tus archivos personales se quedan aquí. Este álbum bloquea capturas y grabaciones de pantalla dentro de Zetzito.",
                     if (isPublic) "◎" else "🔒"
                 )
             }
@@ -615,7 +625,7 @@ private fun AlbumScreen(
         }
         Text(
             if (isPublic) "Importante: aunque este álbum está separado del privado, todavía no se publica ni se transmite. La conexión remota se implementará después."
-            else "El contenido privado nunca se moverá al álbum público por sí solo. Si alguien guarda una copia compartida en el futuro, no podremos borrarla desde tu teléfono.",
+            else "El álbum privado bloquea las capturas de pantalla y grabaciones dentro de la app. Al compartir un archivo por mensaje, la otra persona podría conservar una copia; tampoco se puede impedir que fotografíe la pantalla con otro dispositivo.",
             color = Muted, fontSize = 11.sp, lineHeight = 16.sp, modifier = Modifier.padding(bottom = 12.dp)
         )
     }
