@@ -209,8 +209,8 @@ private fun ZetzitoApp() {
         }
     }
     var likedPeople by remember { mutableStateOf(context.getSharedPreferences(DISCOVERY_PREFS, Context.MODE_PRIVATE).getStringSet("liked_people", emptySet())?.toSet() ?: emptySet()) }
-    LaunchedEffect(selectedTab, directoryServerUrl) {
-        if (selectedTab == AppTab.Profile) {
+    LaunchedEffect(selectedTab, directoryServerUrl, preferencesOpen) {
+        if (selectedTab == AppTab.Profile && !preferencesOpen) {
             isAdministrator = false
             if (directoryServerUrl.startsWith("https://", true)) {
                 val client = runCatching { GlobalDirectoryClient(directoryServerUrl) }.getOrNull()
