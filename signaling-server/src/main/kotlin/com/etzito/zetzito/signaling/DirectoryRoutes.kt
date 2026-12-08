@@ -317,7 +317,7 @@ fun Route.directoryRoutes() {
             if (!reportId.matches(Regex("^[A-Fa-f0-9-]{36}$"))) return@post call.respondText("Invalid report ID", status = io.ktor.http.HttpStatusCode.BadRequest)
             val path = "/v1/directory/admin/reports/$reportId/review"
             val auth = authenticateDirectoryRequest(call, "POST", path, raw) ?: return@post
-            if (!isDirectoryAdmin(auth.first)) {
+            if (!canModerateDirectory(auth.first)) {
                 return@post call.respondText("Administrator access required", status = io.ktor.http.HttpStatusCode.Forbidden)
             }
             val body = runCatching { Json.parseToJsonElement(raw).jsonObject }.getOrNull()
