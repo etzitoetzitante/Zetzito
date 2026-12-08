@@ -117,7 +117,7 @@ class GlobalDirectoryClient(
         signedRequest(HttpMethod.Delete, "/v1/directory/block", body)
     }
 
-    suspend fun submitReport(targetUserId: String, reason: String, details: String? = null) {
+    suspend fun submitReport(targetUserId: String, reason: String, details: String? = null): Boolean {
         require(targetUserId.matches(Regex("^[a-f0-9]{64}$")))
         val normalizedReason = reason.uppercase()
         require(normalizedReason in setOf("HARASSMENT", "SPAM", "UNDERAGE", "IMPERSONATION", "EXPLICIT_CONTENT", "OTHER"))
@@ -126,7 +126,8 @@ class GlobalDirectoryClient(
             .put("reason", normalizedReason)
             .apply { details?.trim()?.take(500)?.takeIf { it.isNotBlank() }?.let { put("details", it) } }
             .toString()
-        signedRequest(HttpMethod.Post, "/v1/directory/report", body)
+        val response = signedRequest(HttpMethod.Post, "/v1/directory/report", body)
+        return JSONObject(response).optBoolean("emailSent", false)
     }
 
     override suspend fun publishActivity(userId: String, lastActiveAtEpochMillis: Long) {
