@@ -279,16 +279,16 @@ private fun ZetzitoApp() {
                         blockedPeople = blockedPeople,
                         directoryServerUrl = directoryServerUrl,
                         onBlock = { userId, displayName ->
-                            blockedPeople = blockedPeople + userId + displayName
+                            blockedPeople = blockedPeople + userId
                             privacyPrefs.edit().putStringSet("blocked_people", blockedPeople).apply()
-                            likedPeople = likedPeople - userId - displayName
+                            likedPeople = likedPeople - userId
                             context.getSharedPreferences(DISCOVERY_PREFS, Context.MODE_PRIVATE).edit()
                                 .putStringSet("liked_people", likedPeople).apply()
                         },
                         onLike = { person ->
                             val likeKey = person.userId ?: person.name
-                            val isAlreadyLiked = likeKey in likedPeople || person.name in likedPeople
-                            val updated = if (isAlreadyLiked) likedPeople - likeKey - person.name else likedPeople + likeKey + person.name
+                            val isAlreadyLiked = likeKey in likedPeople
+                            val updated = if (isAlreadyLiked) likedPeople - likeKey else likedPeople + likeKey
                             likedPeople = updated
                             context.getSharedPreferences(DISCOVERY_PREFS, Context.MODE_PRIVATE).edit().putStringSet("liked_people", updated).apply()
                         }
