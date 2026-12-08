@@ -102,6 +102,15 @@ class PeerConnectionCoordinator(
         close()
     }
 
+    /**
+     * Call whenever the local block list changes. A blocked peer's direct
+     * WebRTC channel is closed locally; the server separately rejects future
+     * signaling and removes any pending rendezvous room.
+     */
+    fun enforceBlockList(blockedUserIds: Set<String>) {
+        if (remoteUserId in blockedUserIds) close()
+    }
+
     fun close() {
         if (!closed.compareAndSet(false, true)) return
         authenticated = false
