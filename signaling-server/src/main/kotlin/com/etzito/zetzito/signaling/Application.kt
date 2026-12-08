@@ -169,6 +169,10 @@ private suspend fun DefaultWebSocketServerSession.routeSignal(
         sendError("REPLAYED_MESSAGE", "Signaling message was already received")
         return
     }
+    if (isDirectoryBlocked(from, to)) {
+        sendError("PEER_BLOCKED", "Signaling is disabled because one device has blocked the other")
+        return
+    }
     val recipient = peers[to]
     if (recipient == null) {
         sendError("PEER_UNAVAILABLE", "The other device is not connected")
@@ -243,3 +247,16 @@ private fun parseObject(raw: String): JsonObject? = try {
 }
 
 private fun JsonObject.string(name: String): String? = this[name]?.jsonPrimitive?.contentOrNull
+
+
+/**
+ * Remove pending rendezvous rooms as soon as a block is registered.
+ * Existing direct WebRTC data channels cannot be remotely closed by this server;
+ * clients must also close locally when their block list changes.
+ */
+internal fun revokeBlockedSessions(firstUserId: String, secondUserId: String) {
+    rooms.entries.removeIf { (_, room) ->
+        (room.initiatorId == firstUserId && room.recipientId == secondUserId) ||
+            (room.initiatorId == secondUserId && room.recipientId == firstUserId)
+    }
+}
