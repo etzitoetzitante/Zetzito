@@ -29,6 +29,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.res.stringResource
 import android.net.Uri
 import android.provider.OpenableColumns
 import androidx.compose.ui.unit.dp
@@ -55,11 +56,8 @@ private val ZetzitoColors = darkColorScheme(
     onSurface = Color(0xFFF8F4FF)
 )
 
-private enum class AppTab(val label: String, val symbol: String) {
-    Discover("Descubrir", "⌕"),
-    Likes("Likes", "♡"),
-    Chats("Chats", "▤"),
-    Profile("Perfil", "●")
+private enum class AppTab(val symbol: String) {
+    Discover("⌕"), Likes("♡"), Chats("▤"), Profile("●")
 }
 
 private data class UserProfile(
@@ -91,7 +89,7 @@ private fun saveAlbumMedia(context: Context, album: String, media: List<AlbumMed
         .putStringSet(key, media.map { it.uri + "|" + it.name }.toSet()).apply()
 }
 private fun mediaDisplayName(context: Context, uri: Uri): String {
-    var name = "Archivo multimedia"
+    var name = context.getString(R.string.media_file)
     context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
         if (c.moveToFirst()) { val i = c.getColumnIndex(OpenableColumns.DISPLAY_NAME); if (i >= 0) name = c.getString(i) ?: name }
     }
@@ -196,7 +194,7 @@ private fun ZetzitoApp() {
                                 managingAlbums = false
                             },
                             icon = { Text(tab.symbol, fontSize = 23.sp) },
-                            label = { Text(tab.label) }
+                            label = { Text(stringResource(when (tab) { AppTab.Discover -> R.string.tab_discover; AppTab.Likes -> R.string.tab_likes; AppTab.Chats -> R.string.tab_chats; AppTab.Profile -> R.string.tab_profile })) }
                         )
                     }
                 }
@@ -258,7 +256,7 @@ private fun DiscoverScreen() {
         item {
             Column(Modifier.padding(top = 24.dp)) {
                 Text("Zetzito", color = Violet, fontSize = 30.sp, fontWeight = FontWeight.ExtraBold)
-                Text("Conecta con quien te mueve.", color = Muted, fontSize = 14.sp)
+                Text(stringResource(R.string.tagline), color = Muted, fontSize = 14.sp)
                 Spacer(Modifier.height(18.dp))
                 Row(
                     Modifier.clip(RoundedCornerShape(50)).background(Color(0xFF26382F))
@@ -267,7 +265,7 @@ private fun DiscoverScreen() {
                 ) {
                     Box(Modifier.size(8.dp).clip(CircleShape).background(Color(0xFF69D99A)))
                     Spacer(Modifier.width(8.dp))
-                    Text("Personas activas en las últimas 24 horas",
+                    Text(stringResource(R.string.active_last_24h),
                         color = Color(0xFFB8F0CE), fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
                 }
             }
@@ -278,13 +276,13 @@ private fun DiscoverScreen() {
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text("Cerca de ti", fontSize = 20.sp, fontWeight = FontWeight.Bold)
-                OutlinedButton(onClick = { }) { Text("Filtros") }
+                Text(stringResource(R.string.near_you), fontSize = 20.sp, fontWeight = FontWeight.Bold)
+                OutlinedButton(onClick = { }) { Text(stringResource(R.string.filters)) }
             }
         }
         items(samplePeople) { person -> PersonCard(person) }
         item {
-            Text("Vista de demostración · Los perfiles mostrados son ejemplos.",
+            Text(stringResource(R.string.demo_profiles),
                 color = Muted, fontSize = 11.sp, modifier = Modifier.padding(bottom = 18.dp))
         }
     }
@@ -311,7 +309,7 @@ private fun PersonCard(person: SamplePerson) {
                     Text(person.initials, color = Color.White, fontSize = 38.sp, fontWeight = FontWeight.Bold)
                 }
                 Text(
-                    "ACTIVO",
+                    stringResource(R.string.active),
                     modifier = Modifier.align(Alignment.TopEnd).padding(14.dp)
                         .clip(RoundedCornerShape(50)).background(Color(0xFF26382F))
                         .padding(horizontal = 10.dp, vertical = 6.dp),
@@ -330,12 +328,12 @@ private fun PersonCard(person: SamplePerson) {
                     overflow = TextOverflow.Ellipsis)
                 Spacer(Modifier.height(14.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    OutlinedButton(onClick = { }, modifier = Modifier.weight(1f)) { Text("Ver perfil") }
+                    OutlinedButton(onClick = { }, modifier = Modifier.weight(1f)) { Text(stringResource(R.string.view_profile)) }
                     Button(
                         onClick = { },
                         modifier = Modifier.weight(1f),
                         colors = ButtonDefaults.buttonColors(containerColor = Violet)
-                    ) { Text("♡  Me gusta") }
+                    ) { Text(stringResource(R.string.like)) }
                 }
             }
         }
@@ -360,8 +358,8 @@ private fun EmptyState(title: String, message: String, symbol: String) {
 @Composable
 private fun LikesScreen() {
     EmptyState(
-        "Tus likes aparecerán aquí",
-        "Cuando alguien te dé like, podrás descubrirlo desde esta sección. Ver todos tus likes podrá formar parte de Zetzito Premium.",
+        stringResource(R.string.likes_empty_title),
+        stringResource(R.string.likes_empty_message),
         "♡"
     )
 }
@@ -369,13 +367,13 @@ private fun LikesScreen() {
 @Composable
 private fun ChatsScreen() {
     Column(Modifier.fillMaxSize().padding(20.dp)) {
-        Text("Mensajes", fontSize = 28.sp, fontWeight = FontWeight.Bold,
+        Text(stringResource(R.string.messages), fontSize = 28.sp, fontWeight = FontWeight.Bold,
             modifier = Modifier.padding(top = 18.dp, bottom = 6.dp))
-        Text("Tus conversaciones se guardarán en este dispositivo.", color = Muted, fontSize = 13.sp)
+        Text(stringResource(R.string.chats_local_notice), color = Muted, fontSize = 13.sp)
         Spacer(Modifier.height(24.dp))
         EmptyState(
-            "Aún no tienes conversaciones",
-            "Cuando conectes con alguien y comiencen a conversar, tus chats aparecerán aquí.",
+            stringResource(R.string.chats_empty_title),
+            stringResource(R.string.chats_empty_message),
             "▤"
         )
     }
@@ -400,13 +398,13 @@ private fun ProfileScreen(profile: UserProfile, onEdit: () -> Unit, onAlbums: ()
         }
         Spacer(Modifier.height(18.dp))
         Text(
-            if (profile.name.isBlank()) "Tu perfil" else profile.name,
+            if (profile.name.isBlank()) stringResource(R.string.your_profile) else profile.name,
             fontSize = 26.sp, fontWeight = FontWeight.Bold
         )
         if (profile.age.isNotBlank()) {
-            Text(profile.age + " años", color = Muted, fontSize = 14.sp)
+            Text(profile.age + stringResource(R.string.years_suffix), color = Muted, fontSize = 14.sp)
         }
-        Text("Así es como te presentas en Zetzito.", color = Muted, fontSize = 13.sp)
+        Text(stringResource(R.string.profile_intro), color = Muted, fontSize = 13.sp)
         Spacer(Modifier.height(18.dp))
         if (profile.identity.isNotBlank()) Text(profile.identity, color = Violet)
         if (profile.orientation.isNotBlank()) Text(profile.orientation, color = Muted, fontSize = 13.sp)
@@ -420,13 +418,13 @@ private fun ProfileScreen(profile: UserProfile, onEdit: () -> Unit, onAlbums: ()
             onClick = onEdit,
             modifier = Modifier.fillMaxWidth(),
             colors = ButtonDefaults.buttonColors(containerColor = Violet)
-        ) { Text("Editar mi información") }
+        ) { Text(stringResource(R.string.edit_my_info)) }
         Spacer(Modifier.height(12.dp))
-        ProfileOption("Mis álbumes", "Administra las fotos que compartes", onClick = onAlbums)
-        ProfileOption("Privacidad y seguridad", "Controla quién puede ver tu contenido")
-        ProfileOption("Preferencias", "Descubrimiento y notificaciones")
+        ProfileOption("Mis álbumes", stringResource(R.string.manage_shared_photos), onClick = onAlbums)
+        ProfileOption(stringResource(R.string.privacy_security), stringResource(R.string.control_content_visibility))
+        ProfileOption(stringResource(R.string.preferences), stringResource(R.string.discovery_notifications))
         Spacer(Modifier.weight(1f))
-        Text("Tus datos de perfil se guardan solo en este dispositivo.",
+        Text(stringResource(R.string.profile_local_notice),
             color = Muted, fontSize = 11.sp)
         Text("Zetzito · Versión 0.1.0", color = Muted, fontSize = 11.sp)
     }
@@ -452,8 +450,8 @@ private fun EditProfileScreen(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
-            TextButton(onClick = onCancel) { Text("Cancelar") }
-            Text("Editar perfil", fontSize = 20.sp, fontWeight = FontWeight.Bold)
+            TextButton(onClick = onCancel) { Text(stringResource(R.string.cancel)) }
+            Text(stringResource(R.string.edit_profile), fontSize = 20.sp, fontWeight = FontWeight.Bold)
             Spacer(Modifier.width(64.dp))
         }
         HorizontalDivider(color = Panel)
@@ -463,40 +461,40 @@ private fun EditProfileScreen(
             contentPadding = PaddingValues(vertical = 18.dp)
         ) {
             item {
-                Text("Cuéntanos cómo quieres que te conozcan.",
+                Text(stringResource(R.string.profile_prompt),
                     color = Muted, fontSize = 13.sp)
             }
             item {
-                ProfileTextField("Nombre para mostrar", name, { name = it },
-                    placeholder = "¿Cómo te llamas?")
+                ProfileTextField(stringResource(R.string.display_name), name, { name = it },
+                    placeholder = stringResource(R.string.name_hint))
             }
             item {
-                ProfileTextField("Edad", age, { age = it.filter(Char::isDigit).take(3) },
-                    placeholder = "Debes tener 18 años o más",
+                ProfileTextField(stringResource(R.string.age), age, { age = it.filter(Char::isDigit).take(3) },
+                    placeholder = stringResource(R.string.age_hint),
                     keyboardType = KeyboardType.Number)
             }
             item {
-                ProfileTextField("Identidad de género", identity, { identity = it },
-                    placeholder = "Ej. Hombre, mujer trans, persona no binaria…")
+                ProfileTextField(stringResource(R.string.gender_identity), identity, { identity = it },
+                    placeholder = stringResource(R.string.identity_hint))
             }
             item {
-                ProfileTextField("Orientación", orientation, { orientation = it },
-                    placeholder = "Ej. Gay, bisexual, pansexual…")
+                ProfileTextField(stringResource(R.string.orientation), orientation, { orientation = it },
+                    placeholder = stringResource(R.string.orientation_hint))
             }
             item {
-                ProfileTextField("Ciudad o zona", city, { city = it },
-                    placeholder = "Opcional · evita poner tu dirección exacta")
+                ProfileTextField(stringResource(R.string.city_area), city, { city = it },
+                    placeholder = stringResource(R.string.city_hint))
             }
             item {
-                ProfileTextField("Biografía", bio, { bio = it },
-                    placeholder = "Cuéntale un poco sobre ti…", singleLine = false)
+                ProfileTextField(stringResource(R.string.bio), bio, { bio = it },
+                    placeholder = stringResource(R.string.bio_hint), singleLine = false)
             }
             item {
                 if (error.isNotEmpty()) {
                     Text(error, color = Pink, fontSize = 13.sp)
                 }
                 Text(
-                    "Tu perfil todavía no se publica ni se comparte. Por ahora, esta información queda guardada localmente en tu teléfono.",
+                    stringResource(R.string.profile_not_published),
                     color = Muted, fontSize = 12.sp, lineHeight = 17.sp
                 )
                 Spacer(Modifier.height(16.dp))
@@ -504,10 +502,10 @@ private fun EditProfileScreen(
                     onClick = {
                         val parsedAge = age.toIntOrNull()
                         error = when {
-                            name.isBlank() -> "Escribe el nombre que quieres mostrar."
-                            parsedAge == null -> "Escribe una edad válida."
-                            parsedAge < 18 -> "Zetzito es una comunidad exclusiva para personas mayores de 18 años."
-                            parsedAge > 120 -> "Revisa la edad que escribiste."
+                            name.isBlank() -> stringResource(R.string.error_name)
+                            parsedAge == null -> stringResource(R.string.error_age)
+                            parsedAge < 18 -> stringResource(R.string.error_underage)
+                            parsedAge > 120 -> stringResource(R.string.error_age_limit)
                             else -> ""
                         }
                         if (error.isEmpty()) {
@@ -517,7 +515,7 @@ private fun EditProfileScreen(
                     },
                     modifier = Modifier.fillMaxWidth(),
                     colors = ButtonDefaults.buttonColors(containerColor = Violet)
-                ) { Text("Guardar perfil") }
+                ) { Text(stringResource(R.string.save_profile)) }
             }
         }
     }
@@ -569,14 +567,14 @@ private fun AlbumScreen(
     var previewItem by remember { mutableStateOf<AlbumMedia?>(null) }
     Column(Modifier.fillMaxSize().padding(horizontal = 20.dp)) {
         Row(Modifier.fillMaxWidth().padding(vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
-            TextButton(onClick = onBack) { Text("Volver") }
+            TextButton(onClick = onBack) { Text(stringResource(R.string.back)) }
             Spacer(Modifier.width(8.dp))
             Text("Mis álbumes", fontSize = 22.sp, fontWeight = FontWeight.Bold)
         }
-        Text("Dos espacios separados para que tú decidas qué contenido conservar en privado y qué contenido mostrar en tu perfil.", color = Muted, fontSize = 12.sp, lineHeight = 18.sp)
+        Text(stringResource(R.string.albums_intro), color = Muted, fontSize = 12.sp, lineHeight = 18.sp)
         Spacer(Modifier.height(16.dp))
         Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(Panel).padding(4.dp)) {
-            listOf("private" to "🔒 Privado", "public" to "🌐 Público").forEach { (key, label) ->
+            listOf("private" to stringResource(R.string.private_album), "public" to stringResource(R.string.public_album)).forEach { (key, label) ->
                 Button(
                     onClick = { onSelectAlbum(key) },
                     modifier = Modifier.weight(1f),
@@ -590,30 +588,30 @@ private fun AlbumScreen(
         }
         Spacer(Modifier.height(14.dp))
         Text(
-            if (isPublic) "Álbum público" else "Álbum privado",
+            if (isPublic) stringResource(R.string.public_album_title) else stringResource(R.string.private_album_title),
             fontSize = 20.sp, fontWeight = FontWeight.Bold
         )
         Text(
-            if (isPublic) "Contenido destinado a mostrarse en tu perfil cuando se habilite la conexión entre usuarios."
-            else "Solo tú puedes verlo. No aparece en tu perfil y estará destinado a compartirse únicamente por mensaje.",
+            if (isPublic) stringResource(R.string.public_album_description)
+            else stringResource(R.string.private_album_description),
             color = Muted, fontSize = 12.sp, lineHeight = 17.sp
         )
         Spacer(Modifier.height(14.dp))
         Button(onClick = onAdd, modifier = Modifier.fillMaxWidth(), colors = ButtonDefaults.buttonColors(containerColor = Violet)) {
-            Text("＋ Añadir fotos o vídeos")
+            Text(stringResource(R.string.add_media))
         }
         Spacer(Modifier.height(18.dp))
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            Text("Contenido", fontWeight = FontWeight.Bold, fontSize = 18.sp)
-            Text(media.size.toString() + " archivos", color = Muted, fontSize = 12.sp)
+            Text(stringResource(R.string.content), fontWeight = FontWeight.Bold, fontSize = 18.sp)
+            Text(media.size.toString() + stringResource(R.string.files_suffix), color = Muted, fontSize = 12.sp)
         }
         Spacer(Modifier.height(8.dp))
         if (media.isEmpty()) {
             Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
                 EmptyState(
-                    if (isPublic) "Tu álbum público está vacío" else "Tu álbum privado está vacío",
-                    if (isPublic) "Agrega aquí únicamente las fotos y vídeos que quieras mostrar en tu perfil."
-                    else "Tus archivos personales se quedan aquí. Este álbum bloquea capturas y grabaciones de pantalla dentro de Zetzito.",
+                    if (isPublic) stringResource(R.string.public_empty_title) else stringResource(R.string.private_empty_title),
+                    if (isPublic) stringResource(R.string.public_empty_message)
+                    else stringResource(R.string.private_empty_message),
                     if (isPublic) "◎" else "🔒"
                 )
             }
@@ -667,14 +665,14 @@ private fun AlbumScreen(
                             onClick = { onRemove(item) },
                             contentPadding = PaddingValues(horizontal = 4.dp, vertical = 0.dp),
                             modifier = Modifier.height(30.dp)
-                        ) { Text("Quitar", color = Pink, fontSize = 11.sp) }
+                        ) { Text(stringResource(R.string.remove), color = Pink, fontSize = 11.sp) }
                     }
                 }
             }
         }
         Text(
-            if (isPublic) "Importante: aunque este álbum está separado del privado, todavía no se publica ni se transmite. La conexión remota se implementará después."
-            else "El álbum privado bloquea las capturas de pantalla y grabaciones dentro de la app. Al compartir un archivo por mensaje, la otra persona podría conservar una copia; tampoco se puede impedir que fotografíe la pantalla con otro dispositivo.",
+            if (isPublic) stringResource(R.string.public_album_notice)
+            else stringResource(R.string.private_album_notice),
             color = Muted, fontSize = 11.sp, lineHeight = 16.sp, modifier = Modifier.padding(bottom = 12.dp)
         )
 
@@ -732,8 +730,8 @@ private fun MediaPreviewDialog(item: AlbumMedia, isPrivate: Boolean, onDismiss: 
         ) {
             Column(Modifier.fillMaxWidth().padding(12.dp)) {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                    Text(if (isPrivate) "🔒 Vista privada" else "Vista previa", fontWeight = FontWeight.Bold)
-                    TextButton(onClick = onDismiss) { Text("Cerrar", color = Pink) }
+                    Text(if (isPrivate) "🔒 Vista privada" else stringResource(R.string.media_preview), fontWeight = FontWeight.Bold)
+                    TextButton(onClick = onDismiss) { Text(stringResource(R.string.close), color = Pink) }
                 }
                 if (isVideo) {
                     AndroidView(
@@ -763,7 +761,7 @@ private fun MediaPreviewDialog(item: AlbumMedia, isPrivate: Boolean, onDismiss: 
                 }
                 Text(item.name, color = Muted, fontSize = 12.sp, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 8.dp))
                 if (isPrivate) {
-                    Text("Las capturas y grabaciones de pantalla están bloqueadas en esta vista.", color = Muted, fontSize = 10.sp, modifier = Modifier.padding(top = 4.dp))
+                    Text(stringResource(R.string.capture_blocked_notice), color = Muted, fontSize = 10.sp, modifier = Modifier.padding(top = 4.dp))
                 }
             }
         }
