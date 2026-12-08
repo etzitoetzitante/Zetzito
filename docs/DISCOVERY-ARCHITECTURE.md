@@ -279,11 +279,32 @@ configured HTTPS directory server confirms that the current device identity is
 authorized. The server is the authority; changing local preferences or editing
 the APK cannot grant administrator access.
 
-Configure the comma-separated allowlist on the server host:
+Configure the comma-separated owner allowlist on the server host:
 
-- `ZETZITO_ADMIN_USER_IDS` — SHA-256 device identity fingerprints authorized
-  to review reports. Values must be 64-character lowercase hexadecimal IDs.
-  Do not put this value in the Android app or commit it as a client-side secret.
+- `ZETZITO_ADMIN_USER_IDS` — SHA-256 device identity fingerprints for the
+  initial owner account(s). Values must be 64-character lowercase hexadecimal
+  IDs. Do not put this value in the Android app or commit it as a client-side
+  secret.
+
+The owner can create a one-time moderator invitation from the Administration
+screen. The invitation contains 192 bits of random data, expires after 24 hours,
+and is stored server-side only as a SHA-256 hash. The invited person enters the
+code in Preferences on their own device; the server binds the moderator role
+to that device's authenticated Keystore identity. Share invitation codes only
+through a trusted private channel. A code is displayed only once and should be
+treated as a credential.
+
+Roles:
+
+- **Owner:** bootstrap identity from `ZETZITO_ADMIN_USER_IDS`; can review
+  reports, invite moderators, list staff, and revoke moderator access.
+- **Moderator:** can view and process reports, but cannot invite, list, or
+  revoke staff. Moderator access can be revoked by the owner.
+
+Moderator assignments and unexpired invitation hashes are persisted in
+`directory-state.json`. If a moderator loses their device identity or
+reinstalls the app, the owner must revoke the old identity and issue a new
+invitation for the replacement device.
 
 The authenticated moderator API is:
 
@@ -292,9 +313,16 @@ The authenticated moderator API is:
 - `POST /v1/directory/admin/reports/{reportId}/review` — accepts
   `{"resolution":"REVIEWED"}` or `{"resolution":"DISMISSED"}`, plus an
   optional bounded moderator note.
+- `GET /v1/directory/admin/staff` — owner-only staff list.
+- `POST /v1/directory/admin/staff/invites` — owner-only, creates a 24-hour
+  one-time moderator code.
+- `POST /v1/directory/admin/staff/accept` — redeems a code on the current
+  signed-in device.
+- `DELETE /v1/directory/admin/staff/{userId}` — owner-only revocation.
 
-Every request uses the device's Keystore-backed ECDSA signature and the server
-checks the device fingerprint against `ZETZITO_ADMIN_USER_IDS`. Unauthorized
+Every request uses the device's Keystore-backed ECDSA signature. The
+server checks owner identities against `ZETZITO_ADMIN_USER_IDS` and
+moderator identities against the persisted staff registry. Unauthorized
 devices receive HTTP 403. The moderation screen can list reports, mark them
 reviewed, or dismiss them. It does **not** yet suspend or ban accounts, delete
 content, send user-facing moderation notices, provide appeals, or support
