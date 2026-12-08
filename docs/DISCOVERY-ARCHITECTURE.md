@@ -198,3 +198,48 @@ This is a foundation API, not yet connected to Compose chat UI or a real global 
 ### Peer-to-peer chat envelope
 
 `networking/ChatMessageProtocol.kt` defines a versioned JSON envelope for direct DataChannel text messages. Each message carries a random message ID, session ID, sender and recipient device IDs, timestamp, and bounded text body. The coordinator validates the expected session and participants, rejects stale/future messages, and suppresses recently seen message IDs. Message bodies remain on the WebRTC channel and are not routed through the signaling server. The coordinator's listener must still save received messages to `EncryptedLocalChatStore` (or an equivalent local repository); that persistence callback is not yet wired into the UI.
+
+
+## Global directory API foundation
+
+The standalone Ktor server now includes a first in-memory directory API in
+`DirectoryRoutes.kt`:
+
+- `POST /v1/directory/profile`: publishes a consented public card for the
+  authenticated device. The server derives identity from the public-key
+  fingerprint and rejects profiles under 18.
+- `POST /v1/directory/heartbeat`: refreshes server-side activity time; the
+  client cannot choose or backdate the activity timestamp.
+- `GET /v1/directory/country?code=MX`: returns up to 100 opted-in profiles in
+  the requested ISO country.
+- `POST /v1/directory/nearby`: accepts a coarse location query and radius,
+  returning approximate distances for opted-in profiles.
+- `DELETE /v1/directory/profile`: removes the authenticated device's listing.
+
+Directory HTTP calls use proof-of-possession signatures from the device
+Keystore. Each request signs the HTTP method, canonical path, timestamp,
+random request ID, and SHA-256 body digest. The server checks the public-key
+fingerprint, a short clock-skew window, and request-ID replay.
+
+Location privacy: profile publication stores only a four-character geohash,
+not latitude/longitude. The Android client coarsens a nearby query before
+sending it; the server converts it to a geohash cell and computes distance
+between cell centres. This is deliberately approximate (cell resolution is
+roughly tens of kilometres and the query adds a tolerance), not navigation
+accuracy. The precise location must never be displayed or logged by the app.
+
+Android implementation: `GlobalDirectoryClient.kt` implements the global
+discovery data-source contract, signs requests, parses public cards, publishes
+profiles, refreshes heartbeat, and removes a listing. Nearby lookup requires
+an explicit location provider supplied by the caller; the class itself does
+not request location permission.
+
+**Limitations:** this is an early prototype, not a production directory.
+Directory records and replay IDs live only in process memory and disappear
+when the server restarts. There is no database, pagination, durable account
+system, server-side block list, moderation pipeline, distributed rate limit,
+or production abuse protection yet. Nearby search currently scans the
+in-memory directory. Do not deploy publicly until TLS, persistence/retention,
+privacy controls, abuse defenses, monitoring, and security review are complete.
+The Android client and server have not yet been compiled together or tested
+against a deployed HTTPS endpoint.
