@@ -9,6 +9,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -29,6 +30,10 @@ import android.net.Uri
 import android.provider.OpenableColumns
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.compose.ui.window.Dialog
+import android.widget.ImageView
+import android.widget.VideoView
 
 private val Ink = Color(0xFF100D18)
 private val Panel = Color(0xFF1D1828)
@@ -557,6 +562,7 @@ private fun AlbumScreen(
 ) {
     val media = if (selectedAlbum == "public") publicMedia else privateMedia
     val isPublic = selectedAlbum == "public"
+    var previewItem by remember { mutableStateOf<AlbumMedia?>(null) }
     Column(Modifier.fillMaxSize().padding(horizontal = 20.dp)) {
         Row(Modifier.fillMaxWidth().padding(vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
             TextButton(onClick = onBack) { Text("Volver") }
@@ -611,11 +617,11 @@ private fun AlbumScreen(
             LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp), contentPadding = PaddingValues(vertical = 8.dp)) {
                 items(media, key = { it.uri }) { item ->
                     Card(colors = CardDefaults.cardColors(containerColor = Panel), shape = RoundedCornerShape(14.dp)) {
-                        Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Row(Modifier.fillMaxWidth().clickable { previewItem = item }.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
                             Text(if (isPublic) "◎" else "🔒", color = Violet, fontSize = 23.sp)
                             Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
                                 Text(item.name, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                Text(if (isPublic) "En álbum público · guardado localmente" else "Privado · guardado localmente", color = Muted, fontSize = 11.sp)
+                                Text(if (isPublic) "Toca para visualizar · guardado localmente" else "Privado · toca para visualizar", color = Muted, fontSize = 11.sp)
                             }
                             TextButton(onClick = { onRemove(item) }) { Text("Quitar", color = Pink) }
                         }
@@ -628,6 +634,67 @@ private fun AlbumScreen(
             else "El álbum privado bloquea las capturas de pantalla y grabaciones dentro de la app. Al compartir un archivo por mensaje, la otra persona podría conservar una copia; tampoco se puede impedir que fotografíe la pantalla con otro dispositivo.",
             color = Muted, fontSize = 11.sp, lineHeight = 16.sp, modifier = Modifier.padding(bottom = 12.dp)
         )
+
+        previewItem?.let { item ->
+            MediaPreviewDialog(item = item, isPrivate = !isPublic, onDismiss = { previewItem = null })
+        }
+    }
+}
+
+@Composable
+private fun MediaPreviewDialog(item: AlbumMedia, isPrivate: Boolean, onDismiss: () -> Unit) {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val uri = remember(item.uri) { Uri.parse(item.uri) }
+    val mimeType = remember(item.uri) { context.contentResolver.getType(uri).orEmpty() }
+    val isVideo = mimeType.startsWith("video/")
+    var activeVideo by remember { mutableStateOf<VideoView?>(null) }
+
+    Dialog(onDismissRequest = onDismiss) {
+        Surface(
+            modifier = Modifier.fillMaxWidth().heightIn(min = 280.dp, max = 620.dp),
+            shape = RoundedCornerShape(20.dp),
+            color = Color(0xFF08070B)
+        ) {
+            Column(Modifier.fillMaxWidth().padding(12.dp)) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                    Text(if (isPrivate) "🔒 Vista privada" else "Vista previa", fontWeight = FontWeight.Bold)
+                    TextButton(onClick = onDismiss) { Text("Cerrar", color = Pink) }
+                }
+                if (isVideo) {
+                    AndroidView(
+                        factory = { viewContext ->
+                            VideoView(viewContext).also { video ->
+                                activeVideo = video
+                                video.setVideoURI(uri)
+                                video.setOnPreparedListener { player ->
+                                    player.isLooping = true
+                                    video.start()
+                                }
+                            }
+                        },
+                        modifier = Modifier.fillMaxWidth().weight(1f)
+                    )
+                } else {
+                    AndroidView(
+                        factory = { viewContext ->
+                            ImageView(viewContext).apply {
+                                scaleType = ImageView.ScaleType.FIT_CENTER
+                                setImageURI(uri)
+                                contentDescription = item.name
+                            }
+                        },
+                        modifier = Modifier.fillMaxWidth().weight(1f)
+                    )
+                }
+                Text(item.name, color = Muted, fontSize = 12.sp, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 8.dp))
+                if (isPrivate) {
+                    Text("Las capturas y grabaciones de pantalla están bloqueadas en esta vista.", color = Muted, fontSize = 10.sp, modifier = Modifier.padding(top = 4.dp))
+                }
+            }
+        }
+    }
+    DisposableEffect(activeVideo) {
+        onDispose { activeVideo?.stopPlayback() }
     }
 }
 
