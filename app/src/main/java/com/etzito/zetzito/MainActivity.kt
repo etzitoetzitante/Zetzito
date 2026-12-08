@@ -1029,7 +1029,15 @@ private fun PreferencesScreen(
                     try {
                         val saved = loadProfile(context)
                         val age = saved.age.toIntOrNull()
-                        if (saved.name.isBlank() || age == null || age < 18) {
+                        val privacy = context.getSharedPreferences("zetzito_privacy", Context.MODE_PRIVATE)
+                        val activitySettings = context.getSharedPreferences(ACTIVITY_PREFS, Context.MODE_PRIVATE)
+                        val profileIsVisible = privacy.getBoolean("profile_visible", true)
+                        val activityIsVisible = activitySettings.getBoolean("show_activity", true)
+                        if (!profileIsVisible) {
+                            localDiscoveryStatus = "Tu perfil está oculto. Activa la visibilidad del perfil en Privacidad y seguridad para anunciarte."
+                        } else if (!activityIsVisible) {
+                            localDiscoveryStatus = "Tienes desactivado mostrar tu actividad. Actívalo en Preferencias para usar este descubrimiento de prueba."
+                        } else if (saved.name.isBlank() || age == null || age < 18) {
                             localDiscoveryStatus = "Completa tu nombre y confirma una edad de 18 años o más en Editar perfil antes de anunciarte."
                         } else {
                             val identity = identityManager.getOrCreateIdentity()
@@ -1061,7 +1069,8 @@ private fun PreferencesScreen(
                 coroutineScope.launch {
                     localDiscoveryStatus = "Buscando otros dispositivos Zetzito en esta Wi-Fi…"
                     try {
-                        localPeers = localDiscovery.discoverOnLocalNetwork(30)
+                        val ownId = identityManager.getOrCreateIdentity().userId
+                        localPeers = localDiscovery.discoverOnLocalNetwork(30).filterNot { it.userId == ownId }
                         localDiscoveryStatus = if (localPeers.isEmpty()) {
                             "No encontramos otros dispositivos. Comprueba que ambos estén en la misma Wi-Fi y anunciándose."
                         } else {
