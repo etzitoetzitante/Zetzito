@@ -12,7 +12,7 @@ android {
         applicationId = "com.etzito.zetzito"
         minSdk = 26
         targetSdk = 35
-        resourceConfigurations += listOf("es", "en")
+        resourceConfigurations += listOf("es", "en", "fr", "pt", "de", "it")
         versionCode = 1
         versionName = "0.1.0"
     }
@@ -37,6 +37,7 @@ dependencies {
     androidTestImplementation(composeBom)
 
     implementation("androidx.core:core-ktx:1.15.0")
+    implementation("androidx.appcompat:appcompat:1.7.0")
     implementation("androidx.activity:activity-compose:1.9.3")
     implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.8.7")
     implementation("androidx.compose.ui:ui")
