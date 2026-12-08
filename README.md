@@ -26,7 +26,7 @@ The project is being designed around privacy, user-controlled media, local conve
 | Minimum Android version | Android 8.0 (API 26) |
 | Local database | Room (planned) |
 | Preferences | DataStore (planned) |
-| Device-to-device transport | WebRTC (under evaluation) |
+| Device-to-device transport | WebRTC (foundation added; peer transport pending) |
 
 ## Important architecture note
 
@@ -42,8 +42,13 @@ Zetzito/
 │       ├── AndroidManifest.xml
 │       └── java/com/etzito/zetzito/
 │           └── MainActivity.kt
+├── signaling-server/             # Standalone Ktor rendezvous service
+│   ├── build.gradle.kts
+│   ├── Dockerfile
+│   └── src/main/kotlin/
 ├── docs/
-│   └── ARCHITECTURE.md
+│   ├── ARCHITECTURE.md
+│   └── DISCOVERY-ARCHITECTURE.md
 ├── .gitignore
 ├── build.gradle.kts
 ├── gradle.properties
@@ -55,7 +60,7 @@ Zetzito/
 
 Open or clone this repository in an Android development environment that supports Android Gradle projects, allow Gradle sync to complete, then run the `app` configuration on an Android device or emulator.
 
-The project is intended to be developed and tested from Android using CodeAssist where supported.
+The Android app is intended to be developed and tested from Android using CodeAssist where supported. The standalone signaling server is a separate JVM project under `signaling-server/`; it is not included in the Android Gradle settings and must be built/deployed independently. The server is an early, untested foundation and must not be exposed publicly until TLS, authentication integration, and security review are complete.
 
 ## Contributing
 
@@ -64,3 +69,13 @@ Contributions, bug reports, and thoughtful architecture discussions are welcome.
 ## License
 
 Zetzito is distributed under the Apache License 2.0. See [LICENSE](LICENSE).
+
+## Signaling server (early development)
+
+The standalone Ktor server source is in `signaling-server/`. It provides a WebSocket rendezvous endpoint and in-memory short-lived sessions only. It does not store chats or media, and it does not yet establish WebRTC connections. Build its container from the repository root with:
+
+```bash
+docker build -t zetzito-signaling ./signaling-server
+```
+
+See [docs/DISCOVERY-ARCHITECTURE.md](docs/DISCOVERY-ARCHITECTURE.md) for the current protocol, security boundaries, and deployment limitations.
