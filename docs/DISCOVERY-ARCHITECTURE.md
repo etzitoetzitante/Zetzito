@@ -14,9 +14,11 @@
 
 ### Nearby discovery
 
-The first nearby transport will be Android Network Service Discovery (NSD/mDNS) on the same local network. Bluetooth Low Energy and Wi-Fi Direct remain optional transports for later evaluation.
+Distance-based nearby results (for example, within 5, 25, or 50 km) will come from the global location-aware directory. This requires explicit location consent and coarse location processing; precise coordinates must not be exposed in public profile cards.
 
-A same-Wi-Fi prototype does not provide city-wide or Internet discovery. Distance-based results beyond the local network require a global location-aware directory or another Internet rendezvous mechanism.
+Android Network Service Discovery (NSD/mDNS) is a separate same-local-network discovery transport for local testing and direct connection bootstrap. It does not calculate geographic distance and cannot provide city-wide discovery. Bluetooth Low Energy and Wi-Fi Direct remain optional transports for later evaluation.
+
+Country-scoped global discovery and nearby-by-distance discovery both use the global service, with different query filters.
 
 ### Global discovery
 
