@@ -134,3 +134,13 @@ TURN is a relay, so a fallback connection may traverse infrastructure even thoug
 Ktor Client is part of the Android app. The signaling service is a separate deployment (for example, a small Ktor Server process on a host controlled by the project). Ktor signaling is not a substitute for STUN/TURN. A coturn deployment or managed ICE service is needed for reliable connectivity across restrictive networks. The service should authenticate clients, authorize each peer pair, enforce rate limits, expire rooms quickly, and avoid logging SDP/ICE payloads longer than operationally necessary.
 
 The selected dependency versions are intentionally conservative for the repository's current Kotlin 2.0.21 toolchain. Re-evaluate them together before upgrading Kotlin or Android Gradle Plugin.
+
+## Ktor signaling client foundation
+
+`networking/KtorSignalingClient.kt` provides a secure-WebSocket-only Ktor client and a small active-session wrapper for text signaling frames. The client rejects non-WSS URLs and limits frame/message sizes. It is transport scaffolding only: there is no production signaling endpoint, authentication handshake, automatic reconnect, or active peer routing yet.
+
+`networking/SignalingProtocol.kt` defines protocol version 1 and a short-lived signaling envelope for connection requests, acceptance/rejection, SDP, ICE, peer-authentication challenges/responses, disconnects, and errors. It is not a chat message format. Incoming messages must be checked for freshness, session membership, sender/recipient authorization, expected state transitions, and cryptographic replay protection before use.
+
+Do not place chat text, album metadata, image bytes, video bytes, passwords, private keys, or long-lived TURN credentials in signaling payloads. SDP and ICE can expose network metadata; retain them only as long as needed for negotiation and do not log them.
+
+**Current implementation status:** the Android client and protocol envelope exist, but no signaling server is deployed and no WebRTC peer connection is created. The next implementation step is a minimal Ktor Server WebSocket rendezvous service with authenticated device sessions, explicit invite/accept routing, short-lived rooms, rate limits, and no persistent chat storage.
