@@ -439,8 +439,7 @@ private fun ProfileScreen(profile: UserProfile, onEdit: () -> Unit, onAlbums: ()
 @Composable
 private fun PreferencesScreen(onBack: () -> Unit) {
     val currentTag = AppCompatDelegate.getApplicationLocales().toLanguageTags()
-    val deviceLanguage = java.util.Locale.getDefault().language
-    val selectedTag = currentTag.ifBlank { deviceLanguage }
+    val selectedTag = currentTag
     val languages = listOf(
         "" to stringResource(R.string.language_system_default),
         "es" to stringResource(R.string.language_spanish),
