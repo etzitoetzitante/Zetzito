@@ -243,3 +243,18 @@ in-memory directory. Do not deploy publicly until TLS, persistence/retention,
 privacy controls, abuse defenses, monitoring, and security review are complete.
 The Android client and server have not yet been compiled together or tested
 against a deployed HTTPS endpoint.
+
+
+## Android Discover UI integration
+
+The Android app now has a first UI integration for the directory:
+
+- Discover exposes country search and nearby search actions.
+- Country search uses the device locale's ISO country code (falls back to MX).
+- Nearby search requests only `ACCESS_COARSE_LOCATION`; it reads an available last-known network/passive location and sends a coarsened query through the directory client. If Android has no last-known fix, the search reports an error instead of silently requesting precise location.
+- Public directory cards are filtered against the local blocked-profile list and the 24-hour discovery policy. Users can block a returned profile from its card. Likes for remote profiles use the device/profile ID as a key.
+- Preferences stores the directory HTTPS base URL locally. It is intentionally blank by default; no production URL is configured or implied.
+- Preferences includes explicit opt-ins for country visibility and nearby visibility, plus a Publish action. Publishing requires an 18+ profile, profile visibility, activity visibility, and at least one visibility opt-in.
+- On app launch, if the user previously opted into directory visibility, the client attempts a heartbeat. This is foreground/app-open refresh only; it is not yet a guaranteed background heartbeat or push presence service.
+
+The directory is still not deployed. Leave the URL blank until an official HTTPS endpoint is provisioned and verified. The Android UI has not yet been compiled in CodeAssist or tested end-to-end against a live directory server.
