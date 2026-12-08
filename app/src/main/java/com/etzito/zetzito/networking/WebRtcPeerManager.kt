@@ -35,7 +35,9 @@ class WebRtcPeerManager(
     private val factory: PeerConnectionFactory
     private var peerConnection: PeerConnection? = null
     private var dataChannel: DataChannel? = null
-    private var dataChannelRegistered = false\n    private var remoteDescriptionSet = false\n    private val pendingRemoteCandidates = mutableListOf<IceCandidate>()
+    private var dataChannelRegistered = false
+    private var remoteDescriptionSet = false
+    private val pendingRemoteCandidates = mutableListOf<IceCandidate>()
 
     init {
         require(iceServers.isNotEmpty()) {
@@ -99,6 +101,14 @@ class WebRtcPeerManager(
     /** Add a remote ICE candidate received through the signaling service. */
     fun addRemoteIceCandidate(candidate: IceCandidate) {
         checkOpen()
+        if (!remoteDescriptionSet) {
+            if (pendingRemoteCandidates.size >= MAX_PENDING_ICE_CANDIDATES) {
+                listener.onError("Too many ICE candidates waiting for remote SDP")
+                return
+            }
+            pendingRemoteCandidates.add(candidate)
+            return
+        }
         val added = peerConnection?.addIceCandidate(candidate) ?: false
         if (!added) listener.onError("Could not add remote ICE candidate")
     }
@@ -121,6 +131,7 @@ class WebRtcPeerManager(
         try { peerConnection?.close() } catch (_: Exception) { }
         try { peerConnection?.dispose() } catch (_: Exception) { }
         peerConnection = null
+        pendingRemoteCandidates.clear()
         try { factory.dispose() } catch (_: Exception) { }
     }
 
@@ -179,7 +190,16 @@ class WebRtcPeerManager(
         require(sdp.isNotBlank() && sdp.length <= MAX_SDP_CHARS) { "Invalid or oversized SDP" }
         val description = SessionDescription(type, sdp)
         peerConnection?.setRemoteDescription(object : SdpObserverAdapter() {
-            override fun onSetSuccess() {\n                remoteDescriptionSet = true\n                val queued = pendingRemoteCandidates.toList()\n                pendingRemoteCandidates.clear()\n                queued.forEach { candidate ->\n                    val added = peerConnection?.addIceCandidate(candidate) ?: false\n                    if (!added) listener.onError("Could not add queued remote ICE candidate")\n                }\n                onSuccess()\n            }
+            override fun onSetSuccess() {
+                remoteDescriptionSet = true
+                val queued = pendingRemoteCandidates.toList()
+                pendingRemoteCandidates.clear()
+                queued.forEach { candidate ->
+                    val added = peerConnection?.addIceCandidate(candidate) ?: false
+                    if (!added) listener.onError("Could not add queued remote ICE candidate")
+                }
+                onSuccess()
+            }
             override fun onCreateFailure(error: String) = listener.onError(error)
             override fun onSetFailure(error: String) = listener.onError(error)
         }, description) ?: listener.onError("Peer connection is unavailable")
@@ -199,7 +219,9 @@ class WebRtcPeerManager(
     companion object {
         private const val CHAT_CHANNEL_LABEL = "zetzito-chat-v1"
         private const val MAX_CHAT_MESSAGE_CHARS = 8 * 1024
-        private const val MAX_SDP_CHARS = 64 * 1024\n        private const val MAX_PENDING_ICE_CANDIDATES = 256
+        private const val MAX_SDP_CHARS = 64 * 1024
+        private const val MAX_PENDING_ICE_CANDIDATES = 256
+        private const val MAX_PENDING_ICE_CANDIDATES = 256
         @Volatile private var factoryInitialized = false
 
         @Synchronized
