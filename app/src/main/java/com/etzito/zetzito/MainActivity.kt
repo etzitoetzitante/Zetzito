@@ -193,7 +193,7 @@ private fun ZetzitoApp() {
     LaunchedEffect(directoryServerUrl) {
         val shouldRefreshDirectoryPresence =
             directoryServerUrl.startsWith("https://", true) &&
-                directoryPrefs.getBoolean("publish_country", false).or(directoryPrefs.getBoolean("publish_nearby", false)) &&
+                (directoryPrefs.getBoolean("publish_country", false) || directoryPrefs.getBoolean("publish_nearby", false)) &&
                 privacyPrefs.getBoolean("profile_visible", true) &&
                 activityPrefs.getBoolean("show_activity", true)
         if (shouldRefreshDirectoryPresence) {
