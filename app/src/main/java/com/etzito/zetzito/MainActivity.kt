@@ -12,6 +12,8 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -862,7 +864,7 @@ private fun PrivacySwitchCard(title: String, description: String, checked: Boole
 @Composable
 private fun ProfileScreen(profile: UserProfile, onEdit: () -> Unit, onAlbums: () -> Unit, onPreferences: () -> Unit, onPrivacy: () -> Unit) {
     Column(
-        Modifier.fillMaxSize().padding(24.dp),
+        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(24.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         Spacer(Modifier.height(30.dp))
@@ -903,7 +905,7 @@ private fun ProfileScreen(profile: UserProfile, onEdit: () -> Unit, onAlbums: ()
         ProfileOption(stringResource(R.string.my_albums_title), stringResource(R.string.manage_shared_photos), onClick = onAlbums)
         ProfileOption(stringResource(R.string.privacy_security), stringResource(R.string.control_content_visibility), onClick = onPrivacy)
         ProfileOption(stringResource(R.string.preferences), stringResource(R.string.discovery_notifications), onClick = onPreferences)
-        Spacer(Modifier.weight(1f))
+        Spacer(Modifier.height(16.dp))
         Text(stringResource(R.string.profile_local_notice),
             color = Muted, fontSize = 11.sp)
         Text("Zetzito · Versión 0.1.0", color = Muted, fontSize = 11.sp)
@@ -932,7 +934,7 @@ private fun PreferencesScreen(
         "de" to stringResource(R.string.language_german),
         "it" to stringResource(R.string.language_italian)
     )
-    Column(Modifier.fillMaxSize().padding(20.dp)) {
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp)) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             TextButton(onClick = onBack) { Text(stringResource(R.string.back)) }
             Spacer(Modifier.width(12.dp))
