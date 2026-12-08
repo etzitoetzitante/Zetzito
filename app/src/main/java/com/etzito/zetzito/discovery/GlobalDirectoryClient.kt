@@ -1,0 +1,209 @@
+package com.etzito.zetzito.discovery
+
+import com.etzito.zetzito.security.DeviceIdentityManager
+import io.ktor.client.HttpClient
+import io.ktor.client.engine.okhttp.OkHttp
+import io.ktor.client.request.*
+import io.ktor.client.statement.bodyAsText
+import io.ktor.http.*
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import org.json.JSONArray
+import org.json.JSONObject
+import java.security.MessageDigest
+import java.util.UUID
+
+/**
+ * Authenticated client for Zetzito's minimal public discovery directory.
+ *
+ * Only consented public profile fields and a four-character geohash are
+ * published. Exact coordinates are used transiently for a nearby query and
+ * are never included in a profile card or stored by the directory.
+ */
+class GlobalDirectoryClient(
+    private val serverBaseUrl: String,
+    private val identityManager: DeviceIdentityManager = DeviceIdentityManager(),
+    private val httpClient: HttpClient = HttpClient(OkHttp)
+) : GlobalDiscoveryDataSource, AutoCloseable {
+
+    init {
+        require(serverBaseUrl.startsWith("https://", ignoreCase = true)) {
+            "Global directory requires HTTPS"
+        }
+    }
+
+    suspend fun publishProfile(
+        profile: PublicDiscoveryProfile,
+        showNearby: Boolean,
+        showCountry: Boolean,
+        latitude: Double? = null,
+        longitude: Double? = null
+    ) = withContext(Dispatchers.IO) {
+        val identity = identityManager.getOrCreateIdentity()
+        require(profile.userId == identity.userId) { "Profile identity does not match this device" }
+        require(profile.age >= 18)
+        require(profile.displayName.length <= 40)
+        require(profile.countryCode.matches(Regex("^[A-Z]{2}$")))
+        val geohash = if (showNearby && latitude != null && longitude != null) {
+            require(latitude in -90.0..90.0 && longitude in -180.0..180.0)
+            encodeGeohash(latitude, longitude, 4)
+        } else null
+        val body = JSONObject()
+            .put("displayName", profile.displayName)
+            .put("age", profile.age)
+            .put("countryCode", profile.countryCode)
+            .put("showNearby", showNearby && geohash != null)
+            .put("showCountry", showCountry)
+            .apply { profile.city?.take(80)?.let { put("city", it) }; geohash?.let { put("geohash", it) } }
+            .toString()
+        signedRequest(HttpMethod.Post, "/v1/directory/profile", body)
+    }
+
+    override suspend fun discoverNearbyByDistance(
+        radiusKm: Int,
+        limit: Int
+    ): List<PublicDiscoveryProfile> {
+        require(radiusKm in 1..500)
+        require(limit in 1..50)
+        throw IllegalStateException("Nearby search requires explicit coordinates; use discoverNearby(latitude, longitude, radiusKm, limit)")
+    }
+
+    suspend fun discoverNearby(
+        latitude: Double,
+        longitude: Double,
+        radiusKm: Int = 25,
+        limit: Int = 50
+    ): List<PublicDiscoveryProfile> {
+        require(latitude in -90.0..90.0 && longitude in -180.0..180.0)
+        require(radiusKm in 1..500 && limit in 1..50)
+        // Coarsen the query location before sending it; the server also reduces
+        // it to a geohash cell and never stores the request coordinates.
+        val coarseLat = kotlin.math.round(latitude * 20.0) / 20.0
+        val coarseLon = kotlin.math.round(longitude * 20.0) / 20.0
+        val body = JSONObject()
+            .put("latitude", coarseLat)
+            .put("longitude", coarseLon)
+            .put("radiusKm", radiusKm)
+            .toString()
+        return parseProfiles(signedRequest(HttpMethod.Post, "/v1/directory/nearby", body))
+            .take(limit)
+    }
+
+    override suspend fun discoverByCountry(
+        countryCode: String,
+        limit: Int
+    ): List<PublicDiscoveryProfile> {
+        require(countryCode.matches(Regex("^[A-Z]{2}$")))
+        require(limit in 1..100)
+        return parseProfiles(signedRequest(
+            HttpMethod.Get,
+            "/v1/directory/country?code=$countryCode",
+            ""
+        )).take(limit)
+    }
+
+    override suspend fun publishActivity(userId: String, lastActiveAtEpochMillis: Long) {
+        val identity = identityManager.getOrCreateIdentity()
+        require(userId == identity.userId) { "Cannot publish activity for another device" }
+        signedRequest(HttpMethod.Post, "/v1/directory/heartbeat", "{}")
+    }
+
+    override suspend fun stopPublishing(userId: String) {
+        val identity = identityManager.getOrCreateIdentity()
+        require(userId == identity.userId) { "Cannot remove another device profile" }
+        signedRequest(HttpMethod.Delete, "/v1/directory/profile", "")
+    }
+
+    private suspend fun signedRequest(method: HttpMethod, path: String, body: String): String {
+        val identity = identityManager.getOrCreateIdentity()
+        val timestamp = System.currentTimeMillis()
+        val requestId = UUID.randomUUID().toString()
+        val bodyHash = sha256Hex(body.toByteArray(Charsets.UTF_8))
+        val signedText = "ZETZITO_DIRECTORY_V1|${method.value}|$path|$timestamp|$requestId|$bodyHash"
+        val signature = identityManager.sign(signedText.toByteArray(Charsets.UTF_8))
+        val response = httpClient.request(serverBaseUrl.trimEnd('/') + path) {
+            this.method = method
+            header("X-Zetzito-User", identity.userId)
+            header("X-Zetzito-Public-Key", identity.publicKeyBase64)
+            header("X-Zetzito-Timestamp", timestamp.toString())
+            header("X-Zetzito-Request-Id", requestId)
+            header("X-Zetzito-Signature", signature)
+            if (body.isNotEmpty()) {
+                contentType(ContentType.Application.Json)
+                setBody(body)
+            }
+        }
+        val text = response.bodyAsText()
+        if (!response.status.isSuccess()) {
+            throw IllegalStateException("Directory request failed (${response.status.value}): ${text.take(200)}")
+        }
+        return text
+    }
+
+    private fun parseProfiles(raw: String): List<PublicDiscoveryProfile> {
+        val array = JSONArray(raw)
+        return buildList {
+            for (index in 0 until array.length()) {
+                val item = array.optJSONObject(index) ?: continue
+                val state = runCatching {
+                    PresenceState.valueOf(item.optString("presenceState", "RECENTLY_ACTIVE"))
+                }.getOrDefault(PresenceState.RECENTLY_ACTIVE)
+                val name = item.optString("displayName").takeIf { it.isNotBlank() } ?: continue
+                val country = item.optString("countryCode").takeIf { it.matches(Regex("^[A-Z]{2}$")) } ?: continue
+                val userId = item.optString("userId").takeIf { it.matches(Regex("^[a-f0-9]{64}$")) } ?: continue
+                val age = item.optInt("age", 0)
+                if (age < 18) continue
+                add(PublicDiscoveryProfile(
+                    userId = userId,
+                    displayName = name,
+                    age = age,
+                    city = item.optString("city").takeIf { it.isNotBlank() },
+                    countryCode = country,
+                    approximateDistanceKm = if (item.has("approximateDistanceKm")) item.optInt("approximateDistanceKm") else null,
+                    lastActiveAtEpochMillis = item.optLong("lastActiveAtEpochMillis", 0L),
+                    presenceState = state,
+                    publicKeyBase64 = item.optString("publicKey").takeIf { it.isNotBlank() }
+                ))
+            }
+        }
+    }
+
+    private fun sha256Hex(bytes: ByteArray): String =
+        MessageDigest.getInstance("SHA-256").digest(bytes)
+            .joinToString("") { "%02x".format(it.toInt() and 0xff) }
+
+    private fun encodeGeohash(latitude: Double, longitude: Double, precision: Int): String {
+        val alphabet = "0123456789bcdefghjkmnpqrstuvwxyz"
+        var latMin = -90.0
+        var latMax = 90.0
+        var lonMin = -180.0
+        var lonMax = 180.0
+        var even = true
+        var bit = 0
+        var ch = 0
+        val output = StringBuilder()
+        while (output.length < precision) {
+            if (even) {
+                val middle = (lonMin + lonMax) / 2
+                if (longitude >= middle) { ch = (ch shl 1) or 1; lonMin = middle }
+                else { ch = ch shl 1; lonMax = middle }
+            } else {
+                val middle = (latMin + latMax) / 2
+                if (latitude >= middle) { ch = (ch shl 1) or 1; latMin = middle }
+                else { ch = ch shl 1; latMax = middle }
+            }
+            even = !even
+            bit++
+            if (bit == 5) {
+                output.append(alphabet[ch])
+                bit = 0
+                ch = 0
+            }
+        }
+        return output.toString()
+    }
+
+    override fun close() {
+        httpClient.close()
+    }
+}
