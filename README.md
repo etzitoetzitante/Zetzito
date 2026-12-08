@@ -24,9 +24,9 @@ The project is being designed around privacy, user-controlled media, local conve
 | Language | Kotlin |
 | UI | Jetpack Compose + Material 3 |
 | Minimum Android version | Android 8.0 (API 26) |
-| Local database | Room (planned) |
+| Local conversation storage | AES-GCM encrypted SharedPreferences with Android Keystore key |
 | Preferences | DataStore (planned) |
-| Device-to-device transport | WebRTC (foundation added; peer transport pending) |
+| Device-to-device transport | WebRTC peer coordinator foundation (not yet UI-wired or device-tested) |
 
 ## Important architecture note
 
