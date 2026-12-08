@@ -4,6 +4,8 @@ import android.app.Activity
 import android.content.Context
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.appcompat.app.AppCompatDelegate
+import androidx.core.os.LocaleListCompat
 import androidx.activity.compose.setContent
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -153,6 +155,7 @@ private fun ZetzitoApp() {
     var profile by remember { mutableStateOf(loadProfile(context)) }
     var editingProfile by remember { mutableStateOf(false) }
     var managingAlbums by remember { mutableStateOf(false) }
+    var preferencesOpen by remember { mutableStateOf(false) }
     var selectedAlbum by remember { mutableStateOf("private") }
     var privateMedia by remember { mutableStateOf(loadAlbumMedia(context, "private")) }
     var publicMedia by remember { mutableStateOf(loadAlbumMedia(context, "public")) }
@@ -192,6 +195,7 @@ private fun ZetzitoApp() {
                                 selectedTab = tab
                                 editingProfile = false
                                 managingAlbums = false
+                                preferencesOpen = false
                             },
                             icon = { Text(tab.symbol, fontSize = 23.sp) },
                             label = { Text(stringResource(when (tab) { AppTab.Discover -> R.string.tab_discover; AppTab.Likes -> R.string.tab_likes; AppTab.Chats -> R.string.tab_chats; AppTab.Profile -> R.string.tab_profile })) }
@@ -227,6 +231,8 @@ private fun ZetzitoApp() {
                                 },
                                 onBack = { managingAlbums = false }
                             )
+                        } else if (preferencesOpen) {
+                            PreferencesScreen(onBack = { preferencesOpen = false })
                         } else if (editingProfile) {
                             EditProfileScreen(
                                 initialProfile = profile,
@@ -238,7 +244,7 @@ private fun ZetzitoApp() {
                                 }
                             )
                         } else {
-                            ProfileScreen(profile = profile, onEdit = { editingProfile = true }, onAlbums = { managingAlbums = true })
+                            ProfileScreen(profile = profile, onEdit = { editingProfile = true }, onAlbums = { managingAlbums = true }, onPreferences = { preferencesOpen = true })
                         }
                     }
                 }
@@ -380,7 +386,7 @@ private fun ChatsScreen() {
 }
 
 @Composable
-private fun ProfileScreen(profile: UserProfile, onEdit: () -> Unit, onAlbums: () -> Unit) {
+private fun ProfileScreen(profile: UserProfile, onEdit: () -> Unit, onAlbums: () -> Unit, onPreferences: () -> Unit) {
     Column(
         Modifier.fillMaxSize().padding(24.dp),
         horizontalAlignment = Alignment.CenterHorizontally
@@ -422,11 +428,56 @@ private fun ProfileScreen(profile: UserProfile, onEdit: () -> Unit, onAlbums: ()
         Spacer(Modifier.height(12.dp))
         ProfileOption(stringResource(R.string.my_albums_title), stringResource(R.string.manage_shared_photos), onClick = onAlbums)
         ProfileOption(stringResource(R.string.privacy_security), stringResource(R.string.control_content_visibility))
-        ProfileOption(stringResource(R.string.preferences), stringResource(R.string.discovery_notifications))
+        ProfileOption(stringResource(R.string.preferences), stringResource(R.string.discovery_notifications), onClick = onPreferences)
         Spacer(Modifier.weight(1f))
         Text(stringResource(R.string.profile_local_notice),
             color = Muted, fontSize = 11.sp)
         Text("Zetzito · Versión 0.1.0", color = Muted, fontSize = 11.sp)
+    }
+}
+
+@Composable
+private fun PreferencesScreen(onBack: () -> Unit) {
+    val currentTag = AppCompatDelegate.getApplicationLocales().toLanguageTags()
+    val deviceLanguage = java.util.Locale.getDefault().language
+    val selectedTag = currentTag.ifBlank { deviceLanguage }
+    val languages = listOf(
+        "" to stringResource(R.string.language_system_default),
+        "es" to stringResource(R.string.language_spanish),
+        "en" to stringResource(R.string.language_english),
+        "fr" to stringResource(R.string.language_french),
+        "pt" to stringResource(R.string.language_portuguese),
+        "de" to stringResource(R.string.language_german),
+        "it" to stringResource(R.string.language_italian)
+    )
+    Column(Modifier.fillMaxSize().padding(20.dp)) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            TextButton(onClick = onBack) { Text(stringResource(R.string.back)) }
+            Spacer(Modifier.width(12.dp))
+            Text(stringResource(R.string.preferences), fontSize = 22.sp, fontWeight = FontWeight.Bold)
+        }
+        Spacer(Modifier.height(8.dp))
+        Text(stringResource(R.string.language_title), fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
+        Spacer(Modifier.height(6.dp))
+        Text(stringResource(R.string.language_description), color = Muted, fontSize = 13.sp)
+        Spacer(Modifier.height(14.dp))
+        languages.forEach { (tag, label) ->
+            val isSelected = if (tag.isEmpty()) currentTag.isBlank() else selectedTag.startsWith(tag)
+            Card(
+                modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp).clickable {
+                    AppCompatDelegate.setApplicationLocales(LocaleListCompat.forLanguageTags(tag))
+                },
+                colors = CardDefaults.cardColors(containerColor = if (isSelected) Color(0xFF332747) else Panel),
+                shape = RoundedCornerShape(14.dp)
+            ) {
+                Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text(label, modifier = Modifier.weight(1f), fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal)
+                    if (isSelected) Text("✓", color = Violet, fontSize = 18.sp)
+                }
+            }
+        }
+        Spacer(Modifier.height(12.dp))
+        Text(stringResource(R.string.language_restart_note), color = Muted, fontSize = 11.sp)
     }
 }
 
