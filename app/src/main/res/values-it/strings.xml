@@ -50,4 +50,19 @@
     <string name="language_restart_note">La modifica viene applicata automaticamente.</string>
     <string name="age_years">%1$s anni</string>
     <string name="files_count">%1$d file</string>
+    <string name="filter_all">Tutte le identità</string>
+    <string name="identity_gay_man">Uomo gay</string>
+    <string name="identity_trans_person">Persona trans</string>
+    <string name="identity_bisexual_man">Uomo bisessuale</string>
+    <string name="no_results_title">Nessun profilo trovato</string>
+    <string name="no_results_message">Prova ad aumentare la distanza o a rimuovere alcuni filtri.</string>
+    <string name="discovery_filters">Filtri di scoperta</string>
+    <string name="filter_identity">Identità</string>
+    <string name="filter_distance">Distanza massima: %1$d km</string>
+    <string name="filter_demo_notice">I filtri utilizzano profili dimostrativi. L’attività reale delle ultime 24 ore sarà collegata quando verrà implementata la rete tra utenti.</string>
+    <string name="apply_filters">Applica</string>
+    <string name="clear_filters">Cancella</string>
+    <string name="liked">♥  Ti piace</string>
+    <string name="about_person">Informazioni su questa persona</string>
+    <string name="likes_saved_notice">Profili a cui hai messo mi piace, salvati su questo dispositivo.</string>
 </resources>
