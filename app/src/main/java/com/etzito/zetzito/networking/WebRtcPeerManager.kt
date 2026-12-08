@@ -221,7 +221,6 @@ class WebRtcPeerManager(
         private const val MAX_CHAT_MESSAGE_CHARS = 8 * 1024
         private const val MAX_SDP_CHARS = 64 * 1024
         private const val MAX_PENDING_ICE_CANDIDATES = 256
-        private const val MAX_PENDING_ICE_CANDIDATES = 256
         @Volatile private var factoryInitialized = false
 
         @Synchronized
