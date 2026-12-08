@@ -45,5 +45,12 @@ dependencies {
     implementation("androidx.compose.ui:ui-tooling-preview")
     implementation("androidx.compose.material3:material3")
 
+    // Ktor client: HTTPS + WebSocket signaling (not chat/media storage).
+    implementation("io.ktor:ktor-client-okhttp:3.0.3")
+    implementation("io.ktor:ktor-client-websockets:3.0.3")
+
+    // Native WebRTC transport for peer-to-peer data channels and future media.
+    implementation("io.github.webrtc-sdk:android:150.7871.09")
+
     debugImplementation("androidx.compose.ui:ui-tooling")
 }
