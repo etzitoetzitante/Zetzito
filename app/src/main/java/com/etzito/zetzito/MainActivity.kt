@@ -168,6 +168,7 @@ private fun ZetzitoApp() {
     var selectedTab by remember { mutableStateOf(AppTab.Discover) }
     val context = androidx.compose.ui.platform.LocalContext.current
     val activity = context as? Activity
+    val appScope = rememberCoroutineScope()
     var profile by remember { mutableStateOf(loadProfile(context)) }
     var editingProfile by remember { mutableStateOf(false) }
     var managingAlbums by remember { mutableStateOf(false) }
@@ -189,6 +190,20 @@ private fun ZetzitoApp() {
     var showDistance by remember { mutableStateOf(privacyPrefs.getBoolean("show_distance", false)) }
     val directoryPrefs = remember { context.getSharedPreferences("zetzito_directory", Context.MODE_PRIVATE) }
     var directoryServerUrl by remember { mutableStateOf(directoryPrefs.getString("server_url", "") ?: "") }
+    fun withdrawDirectoryListing() {
+        if (directoryServerUrl.startsWith("https://", true)) {
+            appScope.launch {
+                val identity = runCatching { DeviceIdentityManager().getOrCreateIdentity() }.getOrNull()
+                if (identity != null) {
+                    val client = runCatching { GlobalDirectoryClient(directoryServerUrl) }.getOrNull()
+                    if (client != null) {
+                        runCatching { client.stopPublishing(identity.userId) }
+                        client.close()
+                    }
+                }
+            }
+        }
+    }
     var likedPeople by remember { mutableStateOf(context.getSharedPreferences(DISCOVERY_PREFS, Context.MODE_PRIVATE).getStringSet("liked_people", emptySet())?.toSet() ?: emptySet()) }
     LaunchedEffect(directoryServerUrl) {
         val shouldRefreshDirectoryPresence =
@@ -299,6 +314,7 @@ private fun ZetzitoApp() {
                                 onProfileVisibleChange = {
                                     profileVisible = it
                                     privacyPrefs.edit().putBoolean("profile_visible", it).apply()
+                                    if (!it) withdrawDirectoryListing()
                                 },
                                 onAllowMessagesChange = {
                                     allowMessages = it
@@ -352,15 +368,18 @@ private fun ZetzitoApp() {
                                 lastActive = lastActive,
                                 directoryServerUrl = directoryServerUrl,
                                 onDirectoryServerUrlChange = { value ->
+                                    if (value.isBlank()) withdrawDirectoryListing()
                                     directoryServerUrl = value
                                     directoryPrefs.edit().putString("server_url", value.trim()).apply()
                                 },
+                                onDirectoryOptOut = { withdrawDirectoryListing() },
                                 showActivityStatus = showActivityStatus,
                                 notifyLikes = notifyLikes,
                                 notifyMessages = notifyMessages,
                                 onShowActivityChange = {
                                     showActivityStatus = it
                                     activityPrefs.edit().putBoolean("show_activity", it).apply()
+                                    if (!it) withdrawDirectoryListing()
                                 },
                                 onNotifyLikesChange = {
                                     notifyLikes = it
@@ -1103,6 +1122,7 @@ private fun PreferencesScreen(
     lastActive: Long,
     directoryServerUrl: String,
     onDirectoryServerUrlChange: (String) -> Unit,
+    onDirectoryOptOut: () -> Unit,
     showActivityStatus: Boolean,
     notifyLikes: Boolean,
     notifyMessages: Boolean,
@@ -1202,6 +1222,7 @@ private fun PreferencesScreen(
         ) {
             publishCountry = it
             directoryPrefs.edit().putBoolean("publish_country", it).apply()
+            if (!it && !publishNearby) onDirectoryOptOut()
         }
         PrivacySwitchCard(
             "Aparecer cerca de mí",
@@ -1210,6 +1231,7 @@ private fun PreferencesScreen(
         ) {
             publishNearby = it
             directoryPrefs.edit().putBoolean("publish_nearby", it).apply()
+            if (!it && !publishCountry) onDirectoryOptOut()
         }
         Button(
             onClick = {
