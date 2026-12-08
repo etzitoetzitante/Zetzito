@@ -208,13 +208,15 @@ private fun ZetzitoApp() {
         }
     }
     var likedPeople by remember { mutableStateOf(context.getSharedPreferences(DISCOVERY_PREFS, Context.MODE_PRIVATE).getStringSet("liked_people", emptySet())?.toSet() ?: emptySet()) }
-    LaunchedEffect(directoryServerUrl) {
-        isAdministrator = false
-        if (directoryServerUrl.startsWith("https://", true)) {
-            val client = runCatching { GlobalDirectoryClient(directoryServerUrl) }.getOrNull()
-            if (client != null) {
-                isAdministrator = client.checkAdministratorAccess()
-                client.close()
+    LaunchedEffect(selectedTab, directoryServerUrl) {
+        if (selectedTab == AppTab.Profile) {
+            isAdministrator = false
+            if (directoryServerUrl.startsWith("https://", true)) {
+                val client = runCatching { GlobalDirectoryClient(directoryServerUrl) }.getOrNull()
+                if (client != null) {
+                    isAdministrator = client.checkAdministratorAccess()
+                    client.close()
+                }
             }
         }
     }
@@ -1274,9 +1276,16 @@ private fun AdministrationScreen(directoryServerUrl: String, onBack: () -> Unit)
         Text("Panel privado de moderación", color = Violet, fontWeight = FontWeight.SemiBold)
         Text("Las decisiones quedan registradas en el servidor y asociadas a tu identidad de administrador.", color = Muted, fontSize = 12.sp)
         Spacer(Modifier.height(12.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            listOf("PENDING" to "Pendientes", "REVIEWED" to "Revisadas", "DISMISSED" to "Descartadas", "ALL" to "Todas").forEach { (key, label) ->
-                FilterChip(selected = selectedFilter == key, onClick = { selectedFilter = key }, label = { Text(label, fontSize = 10.sp) })
+        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                listOf("PENDING" to "Pendientes", "REVIEWED" to "Revisadas").forEach { (key, label) ->
+                    FilterChip(selected = selectedFilter == key, onClick = { selectedFilter = key }, label = { Text(label, fontSize = 11.sp) })
+                }
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                listOf("DISMISSED" to "Descartadas", "ALL" to "Todas").forEach { (key, label) ->
+                    FilterChip(selected = selectedFilter == key, onClick = { selectedFilter = key }, label = { Text(label, fontSize = 11.sp) })
+                }
             }
         }
         Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
