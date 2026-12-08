@@ -52,6 +52,7 @@ fun Route.directoryRoutes() {
             val showCountry = body["showCountry"]?.jsonPrimitive?.booleanOrNull ?: false
             val geohash = body["geohash"]?.jsonPrimitive?.contentOrNull
             if (displayName.isBlank() || displayName.length > 40 || age !in 18..99 ||
+                (!showNearby && !showCountry) ||
                 !country.matches(Regex("^[A-Z]{2}$")) ||
                 (geohash != null && !geohash.matches(Regex("^[0123456789bcdefghjkmnpqrstuvwxyz]{4}$")))) {
                 return@post call.respondText("Invalid public profile", status = io.ktor.http.HttpStatusCode.BadRequest)
