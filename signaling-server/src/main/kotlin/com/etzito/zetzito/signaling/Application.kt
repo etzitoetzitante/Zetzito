@@ -8,6 +8,7 @@ import io.ktor.server.response.*
 import io.ktor.server.websocket.*
 import io.ktor.websocket.*
 import kotlinx.serialization.json.*
+import kotlinx.coroutines.withTimeout
 import java.security.KeyFactory
 import java.security.MessageDigest
 import java.security.SecureRandom
@@ -69,7 +70,7 @@ private suspend fun DefaultWebSocketServerSession.handleSignalingSocket() {
         put("expiresInSeconds", 30)
     }.toString()))
 
-    val authFrame = incoming.receiveCatching().getOrNull() as? Frame.Text ?: run {
+    val authFrame = withTimeout(30_000L) { incoming.receiveCatching().getOrNull() } as? Frame.Text ?: run {
         close(CloseReason(CloseReason.Codes.VIOLATED_POLICY, "Authentication required"))
         return
     }
@@ -148,6 +149,12 @@ private suspend fun DefaultWebSocketServerSession.routeSignal(
         from.length > 128 || to.length > 128 || sessionId.length > 128) return
 
     val now = System.currentTimeMillis()
+    val issuedAt = message["issuedAtEpochMillis"]?.jsonPrimitive?.longOrNull ?: return
+    val expiresAt = message["expiresAtEpochMillis"]?.jsonPrimitive?.longOrNull ?: return
+    val messageId = message.string("messageId") ?: return
+    if (messageId.isBlank() || messageId.length > 128 ||
+        issuedAt > now + 30_000L || expiresAt <= now ||
+        expiresAt <= issuedAt || expiresAt - issuedAt > ROOM_TTL_MILLIS) return
     rooms.entries.removeIf { it.value.expiresAt <= now }
     val recipient = peers[to]
     if (recipient == null) {
