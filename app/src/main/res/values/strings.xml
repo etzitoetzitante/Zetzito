@@ -11,7 +11,7 @@
     <string name="likes_empty_title">Tus likes aparecerán aquí</string>
     <string name="likes_empty_message">Cuando alguien te dé like, podrás descubrirlo desde esta sección. Ver todos tus likes podrá formar parte de Zetzito Premium.</string>
     <string name="messages">Mensajes</string>
-    <string name="chats_local_notice">Tus conversaciones se guardarán en este dispositivo.</string>
+    <string name="chats_local_notice">Tus conversaciones se guardarán cifradas en este dispositivo.</string>
     <string name="chats_empty_title">Aún no tienes conversaciones</string>
     <string name="chats_empty_message">Cuando conectes con alguien y comiencen a conversar, tus chats aparecerán aquí.</string>
     <string name="your_profile">Tu perfil</string>
