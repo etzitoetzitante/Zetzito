@@ -88,6 +88,18 @@ WebRTC transport encryption alone does not replace application-level identity ve
 - Local message history remains on each participant's device.
 - Revoking access cannot erase files already copied by another user.
 
+## Same-Wi-Fi discovery transport
+
+`NsdLocalDiscoveryDataSource.kt` is the first Android NSD/mDNS transport:
+- Devices can advertise a consented public discovery card and public signing key on the same Wi-Fi/LAN.
+- Discovery resolves peers and returns only public profile fields; no exact location is included.
+- Advertising requires a public key and an explicit caller action.
+- A temporary TCP endpoint is opened for a future authenticated handshake. At this stage it accepts and closes sockets; it does not send messages or media.
+- Discovery runs as a short foreground call and is not a background-presence guarantee.
+- This transport does not discover devices across the internet or across different Wi-Fi networks.
+
+The UI and lifecycle integration still need to be added and tested on two physical Android devices. Android local-network restrictions may vary by OS version and device vendor.
+
 ## Current code foundation
 
 - `DiscoveryModels.kt`: scopes, preferences, public profile card, and presence state.
