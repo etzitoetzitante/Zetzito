@@ -42,7 +42,7 @@ Zetzito/
 │       ├── AndroidManifest.xml
 │       └── java/com/etzito/zetzito/
 │           └── MainActivity.kt
-├── signaling-server/             # Standalone Ktor rendezvous service
+├── signaling-server/             # Ktor signaling + in-memory discovery directory
 │   ├── build.gradle.kts
 │   ├── Dockerfile
 │   └── src/main/kotlin/
@@ -79,3 +79,16 @@ docker build -t zetzito-signaling ./signaling-server
 ```
 
 See [docs/DISCOVERY-ARCHITECTURE.md](docs/DISCOVERY-ARCHITECTURE.md) for the current protocol, security boundaries, and deployment limitations.
+## Global discovery directory (prototype)
+
+The separate Ktor service now contains authenticated directory routes for
+publishing a public profile, refreshing activity, removing a listing, finding
+profiles by country, and searching by approximate distance. The Android
+`GlobalDirectoryClient` implements the client contract and signs each request
+with the device identity key.
+
+This is still an in-memory prototype: records disappear on server restart,
+and the directory has not been deployed or tested end-to-end. Nearby location
+is coarsened to a geohash cell; exact coordinates are not stored. Do not expose
+the service publicly until persistent retention rules, moderation, blocking,
+rate limits, TLS deployment, and security review are complete.
