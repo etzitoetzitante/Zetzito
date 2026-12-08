@@ -41,6 +41,7 @@ private data class Room(
 private val peers = ConcurrentHashMap<String, Peer>()
 private val rooms = ConcurrentHashMap<String, Room>()
 private val requestTimes = ConcurrentHashMap<String, ConcurrentLinkedDeque<Long>>()
+private val seenMessageIds = ConcurrentHashMap<String, Long>()
 
 fun main() {
     val port = System.getenv("PORT")?.toIntOrNull() ?: 8080
@@ -72,6 +73,10 @@ private suspend fun DefaultWebSocketServerSession.handleSignalingSocket() {
 
     val authFrame = withTimeout(30_000L) { incoming.receiveCatching().getOrNull() } as? Frame.Text ?: run {
         close(CloseReason(CloseReason.Codes.VIOLATED_POLICY, "Authentication required"))
+        return
+    }
+    if (authFrame.readText().length > 8 * 1024) {
+        close(CloseReason(CloseReason.Codes.TOO_BIG, "Authentication frame too large"))
         return
     }
     val auth = parseObject(authFrame.readText()) ?: run {
@@ -119,6 +124,8 @@ private fun authenticate(auth: JsonObject, nonce: String): Boolean {
         val userId = auth.string("userId") ?: return false
         val publicKeyText = auth.string("publicKey") ?: return false
         val signatureText = auth.string("signature") ?: return false
+        if (!userId.matches(Regex("^[a-f0-9]{64}$")) ||
+            publicKeyText.length > 4096 || signatureText.length > 1024) return false
         val publicKeyBytes = Base64.getUrlDecoder().decode(publicKeyText)
         val expectedId = MessageDigest.getInstance("SHA-256").digest(publicKeyBytes)
             .joinToString("") { "%02x".format(it.toInt() and 0xff) }
@@ -156,6 +163,11 @@ private suspend fun DefaultWebSocketServerSession.routeSignal(
         issuedAt > now + 30_000L || expiresAt <= now ||
         expiresAt <= issuedAt || expiresAt - issuedAt > ROOM_TTL_MILLIS) return
     rooms.entries.removeIf { it.value.expiresAt <= now }
+    seenMessageIds.entries.removeIf { it.value <= now }
+    if (seenMessageIds.putIfAbsent(messageId, expiresAt) != null) {
+        sendError("REPLAYED_MESSAGE", "Signaling message was already received")
+        return
+    }
     val recipient = peers[to]
     if (recipient == null) {
         sendError("PEER_UNAVAILABLE", "The other device is not connected")
