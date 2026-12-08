@@ -11,6 +11,7 @@ import io.ktor.websocket.WebSocketSession
 import io.ktor.websocket.close
 import io.ktor.websocket.readText
 import io.ktor.websocket.send
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.withTimeout
 import org.json.JSONObject
 
