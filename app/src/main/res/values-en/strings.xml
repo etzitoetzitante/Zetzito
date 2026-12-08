@@ -88,4 +88,19 @@
     <string name="language_title">App language</string>
     <string name="language_description">Choose Zetzito\'s language. If you follow the device language, the app detects it automatically and uses Spanish when it is unavailable.</string>
     <string name="language_restart_note">The change is applied automatically. Some screens may restart.</string>
+    <string name="filter_all">All identities</string>
+    <string name="identity_gay_man">Gay man</string>
+    <string name="identity_trans_person">Trans person</string>
+    <string name="identity_bisexual_man">Bisexual man</string>
+    <string name="no_results_title">No profiles found</string>
+    <string name="no_results_message">Try increasing the distance or clearing some filters.</string>
+    <string name="discovery_filters">Discovery filters</string>
+    <string name="filter_identity">Identity</string>
+    <string name="filter_distance">Maximum distance: %1$d km</string>
+    <string name="filter_demo_notice">Filters currently use demo profiles. Real 24-hour activity will be connected when the peer network is implemented.</string>
+    <string name="apply_filters">Apply</string>
+    <string name="clear_filters">Clear</string>
+    <string name="liked">♥  Liked</string>
+    <string name="about_person">About this person</string>
+    <string name="likes_saved_notice">Profiles you liked, saved on this device.</string>
 </resources>
