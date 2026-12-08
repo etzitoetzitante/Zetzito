@@ -284,6 +284,15 @@ private fun ZetzitoApp() {
                             likedPeople = likedPeople - userId
                             context.getSharedPreferences(DISCOVERY_PREFS, Context.MODE_PRIVATE).edit()
                                 .putStringSet("liked_people", likedPeople).apply()
+                            if (directoryServerUrl.startsWith("https://", true) && userId.matches(Regex("^[a-f0-9]{64}$"))) {
+                                appScope.launch {
+                                    val client = runCatching { GlobalDirectoryClient(directoryServerUrl) }.getOrNull()
+                                    if (client != null) {
+                                        runCatching { client.blockProfile(userId) }
+                                        client.close()
+                                    }
+                                }
+                            }
                         },
                         onLike = { person ->
                             val likeKey = person.userId ?: person.name
@@ -333,6 +342,15 @@ private fun ZetzitoApp() {
                                 onUnblock = { person ->
                                     blockedPeople = blockedPeople - person
                                     privacyPrefs.edit().putStringSet("blocked_people", blockedPeople).apply()
+                                    if (directoryServerUrl.startsWith("https://", true) && person.matches(Regex("^[a-f0-9]{64}$"))) {
+                                        appScope.launch {
+                                            val client = runCatching { GlobalDirectoryClient(directoryServerUrl) }.getOrNull()
+                                            if (client != null) {
+                                                runCatching { client.unblockProfile(person) }
+                                                client.close()
+                                            }
+                                        }
+                                    }
                                 },
                                 onReport = { person, reason ->
                                     val reports = privacyPrefs.getStringSet("local_reports", emptySet())?.toMutableSet() ?: mutableSetOf()
