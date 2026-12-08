@@ -193,3 +193,8 @@ This is a foundation API, not yet connected to Compose chat UI or a real global 
 ### Encrypted local conversation history
 
 `security/EncryptedLocalChatStore.kt` encrypts the local conversation JSON using AES-256-GCM with a key held by Android Keystore. The existing local chat persistence now uses this store and migrates the previous plaintext SharedPreferences payload on successful read. The encryption key is device-local; clearing app data or losing the Android Keystore key can make the encrypted history unrecoverable. This protects data at rest on the device, not messages from a compromised/unlocked device or recipient copies.
+
+
+### Peer-to-peer chat envelope
+
+`networking/ChatMessageProtocol.kt` defines a versioned JSON envelope for direct DataChannel text messages. Each message carries a random message ID, session ID, sender and recipient device IDs, timestamp, and bounded text body. The coordinator validates the expected session and participants, rejects stale/future messages, and suppresses recently seen message IDs. Message bodies remain on the WebRTC channel and are not routed through the signaling server. The coordinator's listener must still save received messages to `EncryptedLocalChatStore` (or an equivalent local repository); that persistence callback is not yet wired into the UI.
