@@ -172,7 +172,13 @@ This class intentionally does not request camera or microphone permissions and d
 1. Supply valid STUN/TURN `PeerConnection.IceServer` entries (never hardcode long-lived TURN credentials).
 2. Bind `Listener` callbacks to the authenticated signaling session and relay SDP/ICE messages only to the authorized peer/session.
 3. Verify the remote device's signed challenge against the public key already trusted from discovery before allowing chat messages.
-4. Queue remote ICE candidates that arrive before the remote SDP has been set; the first manager revision currently expects the caller to sequence signaling correctly.
+4. The peer manager queues remote ICE candidates that arrive before the remote SDP has been set.
 5. Persist received chat messages locally and enforce blocking, consent, rate limits, and message-size policy at the application layer.
 
 The manager is not yet wired to the UI, signaling dispatcher, or local chat persistence. It has not yet been compiled in CodeAssist or tested between physical devices. A successful DataChannel connection is not proof of the remote human's identity; the application-level peer challenge is still mandatory.
+
+### Peer identity authentication primitive
+
+`networking/PeerIdentityAuthenticator.kt` now creates fresh 256-bit challenges bound to the signaling session and both device IDs. The responding device signs the canonical challenge fields with its Android Keystore key. The verifier checks the response against the public key and device ID obtained from the trusted discovery record, and consumes the pending challenge after successful verification. Each side must initiate and verify its own challenge for mutual authentication.
+
+This helper is not yet wired into a connection coordinator or chat UI. Until that integration exists, the app must not treat a connected WebRTC DataChannel as an authenticated conversation. It has not yet been compiled or exercised between two physical devices.
