@@ -44,11 +44,20 @@ private data class DirectoryProfile(
 
 
 private val directoryReports = ConcurrentLinkedDeque<JsonObject>()
-private val directoryAdminIds: Set<String> = System.getenv("ZETZITO_ADMIN_USER_IDS")
+private val directoryOwnerIds: Set<String> = System.getenv("ZETZITO_ADMIN_USER_IDS")
     .orEmpty().split(",").map { it.trim().lowercase() }
     .filter { it.matches(Regex("^[a-f0-9]{64}$")) }.toSet()
+private val directoryModerators = ConcurrentHashMap<String, JsonObject>()
+private val directoryModeratorInvites = ConcurrentHashMap<String, Long>()
 
-private fun isDirectoryAdmin(userId: String): Boolean = userId in directoryAdminIds
+private fun isDirectoryOwner(userId: String): Boolean = userId in directoryOwnerIds
+private fun isDirectoryModerator(userId: String): Boolean = directoryModerators.containsKey(userId)
+private fun canModerateDirectory(userId: String): Boolean =
+    isDirectoryOwner(userId) || isDirectoryModerator(userId)
+
+private fun sha256Hex(value: String): String =
+    MessageDigest.getInstance("SHA-256").digest(value.toByteArray(Charsets.UTF_8))
+        .joinToString("") { "%02x".format(it.toInt() and 0xff) }
 
 private val directoryStateLock = Any()
 private val directoryStateFile = File(System.getenv("ZETZITO_DATA_DIR") ?: "data", "directory-state.json")
@@ -88,6 +97,19 @@ private fun loadDirectoryState() {
             val submitted = r["submittedAt"]?.jsonPrimitive?.longOrNull ?: 0L
             if (System.currentTimeMillis() - submitted < 180L * 24 * 60 * 60 * 1000) directoryReports.addLast(r)
         }
+        root["moderators"]?.jsonArray?.forEach { item ->
+            val moderator = item.jsonObject
+            val id = moderator["userId"]?.jsonPrimitive?.contentOrNull.orEmpty()
+            if (id.matches(Regex("^[a-f0-9]{64}$")) && id !in directoryOwnerIds) directoryModerators[id] = moderator
+        }
+        root["moderatorInvites"]?.jsonArray?.forEach { item ->
+            val invite = item.jsonObject
+            val hash = invite["codeHash"]?.jsonPrimitive?.contentOrNull.orEmpty()
+            val expiresAt = invite["expiresAt"]?.jsonPrimitive?.longOrNull ?: 0L
+            if (hash.matches(Regex("^[a-f0-9]{64}$")) && expiresAt > System.currentTimeMillis()) {
+                directoryModeratorInvites[hash] = expiresAt
+            }
+        }
     }.onFailure { System.err.println("Could not load directory state: " + it.message) }
 }
 
@@ -112,6 +134,10 @@ private fun persistDirectoryState() {
             val root = buildJsonObject {
                 put("version", 1); put("profiles", profiles)
                 put("blocks", blocks); put("reports", JsonArray(directoryReports.toList()))
+                put("moderators", JsonArray(directoryModerators.values.toList()))
+                put("moderatorInvites", JsonArray(directoryModeratorInvites.map { (hash, expiry) ->
+                    buildJsonObject { put("codeHash", hash); put("expiresAt", expiry) }
+                }))
             }
             directoryStateFile.parentFile?.mkdirs()
             val temp = File(directoryStateFile.parentFile, directoryStateFile.name + ".tmp")
@@ -275,7 +301,7 @@ fun Route.directoryRoutes() {
                 return@get call.respondText("Invalid status", status = io.ktor.http.HttpStatusCode.BadRequest)
             }
             val auth = authenticateDirectoryRequest(call, "GET", "/v1/directory/admin/reports?status=$status", "") ?: return@get
-            if (!isDirectoryAdmin(auth.first)) {
+            if (!canModerateDirectory(auth.first)) {
                 return@get call.respondText("Administrator access required", status = io.ktor.http.HttpStatusCode.Forbidden)
             }
             val reports = directoryReports.toList().asReversed()
@@ -320,6 +346,91 @@ fun Route.directoryRoutes() {
                 put("reportId", reportId)
                 put("status", resolution)
             }.toString(), contentType = io.ktor.http.ContentType.Application.Json)
+        }
+
+
+        // Owner-only staff management. Moderator invitations are one-time,
+        // expire after 24 hours, and are stored only as SHA-256 hashes.
+        get("/admin/staff") {
+            val auth = authenticateDirectoryRequest(call, "GET", "/v1/directory/admin/staff", "") ?: return@get
+            if (!isDirectoryOwner(auth.first)) {
+                return@get call.respondText("Owner access required", status = io.ktor.http.HttpStatusCode.Forbidden)
+            }
+            val staff = directoryModerators.values.sortedBy { it["addedAt"]?.jsonPrimitive?.longOrNull ?: 0L }
+            call.respondText(JsonArray(staff).toString(), contentType = io.ktor.http.ContentType.Application.Json)
+        }
+
+        post("/admin/staff/invites") {
+            val raw = call.receiveText()
+            if (raw.length > 512) return@post call.respondText("Payload too large", status = io.ktor.http.HttpStatusCode.PayloadTooLarge)
+            val auth = authenticateDirectoryRequest(call, "POST", "/v1/directory/admin/staff/invites", raw) ?: return@post
+            if (!isDirectoryOwner(auth.first)) {
+                return@post call.respondText("Owner access required", status = io.ktor.http.HttpStatusCode.Forbidden)
+            }
+            val bytes = ByteArray(24)
+            java.security.SecureRandom().nextBytes(bytes)
+            val code = Base64.getUrlEncoder().withoutPadding().encodeToString(bytes)
+            val expiresAt = System.currentTimeMillis() + 24L * 60 * 60 * 1000
+            synchronized(directoryStateLock) {
+                directoryModeratorInvites[sha256Hex(code)] = expiresAt
+                directoryModeratorInvites.entries.removeIf { it.value <= System.currentTimeMillis() }
+                persistDirectoryState()
+            }
+            call.respondText(buildJsonObject {
+                put("code", code)
+                put("expiresAt", expiresAt)
+            }.toString(), contentType = io.ktor.http.ContentType.Application.Json)
+        }
+
+        post("/admin/staff/accept") {
+            val raw = call.receiveText()
+            if (raw.length > 1024) return@post call.respondText("Payload too large", status = io.ktor.http.HttpStatusCode.PayloadTooLarge)
+            val auth = authenticateDirectoryRequest(call, "POST", "/v1/directory/admin/staff/accept", raw) ?: return@post
+            if (isDirectoryOwner(auth.first) || isDirectoryModerator(auth.first)) {
+                return@post call.respondText("Device already has staff access", status = io.ktor.http.HttpStatusCode.Conflict)
+            }
+            val body = runCatching { Json.parseToJsonElement(raw).jsonObject }.getOrNull()
+                ?: return@post call.respondText("Invalid JSON", status = io.ktor.http.HttpStatusCode.BadRequest)
+            val code = body["code"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty()
+            if (code.length !in 20..80) return@post call.respondText("Invalid invitation", status = io.ktor.http.HttpStatusCode.BadRequest)
+            val hash = sha256Hex(code)
+            val now = System.currentTimeMillis()
+            val expiry = directoryModeratorInvites[hash]
+                ?: return@post call.respondText("Invitation invalid or already used", status = io.ktor.http.HttpStatusCode.NotFound)
+            if (expiry <= now) {
+                directoryModeratorInvites.remove(hash)
+                persistDirectoryState()
+                return@post call.respondText("Invitation expired", status = io.ktor.http.HttpStatusCode.Gone)
+            }
+            val moderator = buildJsonObject {
+                put("userId", auth.first)
+                put("role", "MODERATOR")
+                put("addedAt", now)
+                put("addedBy", "OWNER_INVITATION")
+            }
+            synchronized(directoryStateLock) {
+                if (directoryModeratorInvites.remove(hash) == null) {
+                    return@post call.respondText("Invitation already used", status = io.ktor.http.HttpStatusCode.Conflict)
+                }
+                directoryModerators[auth.first] = moderator
+                persistDirectoryState()
+            }
+            call.respondText("{\"ok\":true,\"role\":\"MODERATOR\"}")
+        }
+
+        delete("/admin/staff/{userId}") {
+            val raw = call.receiveText()
+            if (raw.length > 512) return@delete call.respondText("Payload too large", status = io.ktor.http.HttpStatusCode.PayloadTooLarge)
+            val target = call.parameters["userId"] ?: return@delete call.respondText("Missing user ID", status = io.ktor.http.HttpStatusCode.BadRequest)
+            if (!target.matches(Regex("^[a-f0-9]{64}$"))) return@delete call.respondText("Invalid user ID", status = io.ktor.http.HttpStatusCode.BadRequest)
+            val auth = authenticateDirectoryRequest(call, "DELETE", "/v1/directory/admin/staff/$target", raw) ?: return@delete
+            if (!isDirectoryOwner(auth.first)) {
+                return@delete call.respondText("Owner access required", status = io.ktor.http.HttpStatusCode.Forbidden)
+            }
+            val removed = directoryModerators.remove(target)
+            if (removed == null) return@delete call.respondText("Moderator not found", status = io.ktor.http.HttpStatusCode.NotFound)
+            persistDirectoryState()
+            call.respondText("{\"ok\":true}")
         }
 
         get("/country") {
