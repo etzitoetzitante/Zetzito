@@ -11,6 +11,7 @@ import java.security.Signature
 import java.security.spec.X509EncodedKeySpec
 import java.util.Base64
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.ConcurrentLinkedDeque
 import java.util.concurrent.ConcurrentHashMap.newKeySet
 import kotlin.math.*
 
@@ -20,6 +21,7 @@ private const val DIRECTORY_MAX_BODY = 16 * 1024
 private const val DIRECTORY_AUTH_DOMAIN = "ZETZITO_DIRECTORY_V1"
 private val directoryProfiles = ConcurrentHashMap<String, DirectoryProfile>()
 private val directoryRequestIds = ConcurrentHashMap<String, Long>()
+private val directoryRequestTimes = ConcurrentHashMap<String, ConcurrentLinkedDeque<Long>>()
 
 private data class DirectoryProfile(
     val userId: String,
@@ -164,7 +166,21 @@ private suspend fun authenticateDirectoryRequest(
     directoryRequestIds.entries.removeIf { it.value < now }
     val replayKey = "$userId:$requestId"
     if (directoryRequestIds.putIfAbsent(replayKey, now + DIRECTORY_CLOCK_SKEW_MS) != null) return reject()
+    if (!allowDirectoryRequest(userId, now)) return reject()
     return userId to publicKey
+}
+
+
+private fun allowDirectoryRequest(userId: String, now: Long): Boolean {
+    val times = directoryRequestTimes.computeIfAbsent(userId) { ConcurrentLinkedDeque() }
+    while (true) {
+        val oldest = times.peekFirst() ?: break
+        if (now - oldest < 60_000L) break
+        times.pollFirst()
+    }
+    if (times.size >= 120) return false
+    times.addLast(now)
+    return true
 }
 
 private fun pruneDirectory(now: Long) {
