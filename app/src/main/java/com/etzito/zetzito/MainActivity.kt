@@ -350,7 +350,46 @@ private fun ZetzitoApp() {
 }
 
 @Composable
-private fun DiscoverScreen(likedPeople: Set<String>, blockedPeople: Set<String>, onLike: (SamplePerson) -> Unit) {
+private fun DiscoverScreen(
+    likedPeople: Set<String>,
+    blockedPeople: Set<String>,
+    directoryServerUrl: String,
+    profileVisible: Boolean,
+    showActivityStatus: Boolean,
+    onLike: (SamplePerson) -> Unit
+) {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val coroutineScope = rememberCoroutineScope()
+    var remoteProfiles by remember { mutableStateOf<List<PublicDiscoveryProfile>>(emptyList()) }
+    var directoryStatus by remember { mutableStateOf("Configura un servidor HTTPS en Preferencias para consultar usuarios reales.") }
+    var directoryLoading by remember { mutableStateOf(false) }
+    var directoryMode by remember { mutableStateOf("country") }
+    var hasCoarseLocation by remember {
+        mutableStateOf(ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED)
+    }
+    val locationPermissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        hasCoarseLocation = granted
+        directoryStatus = if (granted) "Permiso de ubicación aproximada concedido. Pulsa de nuevo «Cerca de mí»." else "Sin permiso de ubicación no se puede buscar por distancia."
+    }
+    val directoryClient = remember(directoryServerUrl) {
+        if (directoryServerUrl.startsWith("https://", ignoreCase = true)) {
+            runCatching {
+                GlobalDirectoryClient(
+                    serverBaseUrl = directoryServerUrl.trim(),
+                    locationProvider = {
+                        if (ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_COARSE_LOCATION) != PackageManager.PERMISSION_GRANTED) null
+                        else {
+                            val manager = context.getSystemService(Context.LOCATION_SERVICE) as LocationManager
+                            listOf(LocationManager.NETWORK_PROVIDER, LocationManager.PASSIVE_PROVIDER).firstNotNullOfOrNull { provider ->
+                                runCatching { manager.getLastKnownLocation(provider) }.getOrNull()?.let { it.latitude to it.longitude }
+                            }
+                        }
+                    }
+                )
+            }.getOrNull()
+        } else null
+    }
+    DisposableEffect(directoryClient) { onDispose { directoryClient?.close() } }
     var showFilters by remember { mutableStateOf(false) }
     var selectedIdentity by remember { mutableStateOf("all") }
     var maxDistance by remember { mutableFloatStateOf(25f) }
@@ -364,6 +403,39 @@ private fun DiscoverScreen(likedPeople: Set<String>, blockedPeople: Set<String>,
     val filteredPeople = samplePeople.filter { person -> person.name !in blockedPeople &&
         (selectedIdentity == "all" || person.identity == selectedIdentity) &&
             (person.distance.filter { it.isDigit() }.toIntOrNull() ?: 0) <= maxDistance.toInt()
+    }
+    val visibleRemoteProfiles = remoteProfiles.filter {
+        it.displayName !in blockedPeople && it.userId !in blockedPeople &&
+            com.etzito.zetzito.discovery.PresencePolicy.isDiscoverable(it.lastActiveAtEpochMillis, System.currentTimeMillis())
+    }
+    fun searchDirectory(mode: String) {
+        val client = directoryClient
+        if (client == null) {
+            directoryStatus = "Configura una dirección HTTPS válida del directorio en Perfil > Preferencias."
+            return
+        }
+        if (!profileVisible || !showActivityStatus) {
+            directoryStatus = "Activa la visibilidad del perfil y mostrar mi actividad en Privacidad y Preferencias para usar el directorio."
+            return
+        }
+        directoryMode = mode
+        coroutineScope.launch {
+            directoryLoading = true
+            directoryStatus = "Buscando perfiles activos…"
+            try {
+                remoteProfiles = if (mode == "country") {
+                    val country = java.util.Locale.getDefault().country.uppercase(java.util.Locale.ROOT).ifBlank { "MX" }
+                    client.discoverByCountry(country, 100)
+                } else {
+                    client.discoverNearbyByDistance(maxDistance.toInt().coerceIn(1, 500), 50)
+                }
+                directoryStatus = if (remoteProfiles.isEmpty()) "No hay perfiles públicos activos en este alcance por ahora." else "Encontramos ${remoteProfiles.size} perfil(es) público(s)."
+            } catch (error: Exception) {
+                directoryStatus = "No se pudo consultar el directorio: " + (error.message ?: "error desconocido")
+            } finally {
+                directoryLoading = false
+            }
+        }
     }
     LazyColumn(
         modifier = Modifier.fillMaxSize().padding(horizontal = 20.dp),
