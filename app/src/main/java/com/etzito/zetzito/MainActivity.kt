@@ -468,6 +468,55 @@ private fun DiscoverScreen(
                 OutlinedButton(onClick = { showFilters = true }) { Text(stringResource(R.string.filters)) }
             }
         }
+        item {
+            Card(colors = CardDefaults.cardColors(containerColor = Panel), shape = RoundedCornerShape(18.dp)) {
+                Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Directorio Zetzito", fontWeight = FontWeight.Bold, fontSize = 16.sp)
+                    Text("Busca personas reales activas durante las últimas 24 horas. La búsqueda por país no necesita ubicación; la búsqueda cercana utiliza solo ubicación aproximada.", color = Muted, fontSize = 11.sp, lineHeight = 15.sp)
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Button(onClick = { searchDirectory("country") }, enabled = !directoryLoading, modifier = Modifier.weight(1f), colors = ButtonDefaults.buttonColors(containerColor = Violet)) {
+                            Text(if (directoryLoading && directoryMode == "country") "Buscando…" else "Mi país")
+                        }
+                        OutlinedButton(onClick = {
+                            if (!hasCoarseLocation) locationPermissionLauncher.launch(Manifest.permission.ACCESS_COARSE_LOCATION)
+                            else searchDirectory("nearby")
+                        }, enabled = !directoryLoading, modifier = Modifier.weight(1f)) {
+                            Text(if (directoryLoading && directoryMode == "nearby") "Buscando…" else "Cerca de mí")
+                        }
+                    }
+                    Text(directoryStatus, color = Muted, fontSize = 11.sp, lineHeight = 15.sp)
+                    if (directoryServerUrl.isBlank()) {
+                        Text("El servidor aún no está desplegado. Mientras tanto puedes seguir usando los perfiles de demostración.", color = Pink, fontSize = 11.sp)
+                    }
+                }
+            }
+        }
+        if (visibleRemoteProfiles.isNotEmpty()) {
+            item { Text("Personas del directorio", fontSize = 18.sp, fontWeight = FontWeight.Bold) }
+            items(visibleRemoteProfiles, key = { "directory-" + it.userId }) { remote ->
+                val distanceText = remote.approximateDistanceKm?.let { "Aproximadamente $it km" } ?: (remote.city ?: remote.countryCode)
+                val cardPerson = SamplePerson(
+                    name = remote.displayName,
+                    age = remote.age,
+                    identity = "Usuario Zetzito",
+                    distance = distanceText,
+                    initials = remote.displayName.take(1).uppercase(),
+                    bio = when (remote.presenceState) {
+                        PresenceState.ONLINE -> "En línea ahora · Perfil público"
+                        PresenceState.RECENTLY_ACTIVE -> "Activo recientemente · Perfil público"
+                        PresenceState.OFFLINE -> "Actividad no disponible"
+                    },
+                    accent = Color(0xFF7656A8),
+                    userId = remote.userId
+                )
+                PersonCard(
+                    person = cardPerson,
+                    isLiked = (remote.userId in likedPeople) || (remote.displayName in likedPeople),
+                    onView = { selectedPerson = cardPerson },
+                    onLike = { onLike(cardPerson) }
+                )
+            }
+        }
         if (filteredPeople.isEmpty()) {
             item { EmptyState(stringResource(R.string.no_results_title), stringResource(R.string.no_results_message), "⌕") }
         } else {
@@ -1003,6 +1052,8 @@ private fun ProfileScreen(profile: UserProfile, onEdit: () -> Unit, onAlbums: ()
 private fun PreferencesScreen(
     onBack: () -> Unit,
     lastActive: Long,
+    directoryServerUrl: String,
+    onDirectoryServerUrlChange: (String) -> Unit,
     showActivityStatus: Boolean,
     notifyLikes: Boolean,
     notifyMessages: Boolean,
@@ -1063,6 +1114,31 @@ private fun PreferencesScreen(
         Spacer(Modifier.height(24.dp))
         HorizontalDivider(color = Panel)
         Spacer(Modifier.height(18.dp))
+        Text("Directorio global", fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
+        Text("Dirección HTTPS del servidor de descubrimiento. El servicio todavía es experimental y no está desplegado públicamente.", color = Muted, fontSize = 12.sp, lineHeight = 17.sp)
+        var directoryUrlDraft by remember(directoryServerUrl) { mutableStateOf(directoryServerUrl) }
+        OutlinedTextField(
+            value = directoryUrlDraft,
+            onValueChange = { directoryUrlDraft = it },
+            modifier = Modifier.fillMaxWidth(),
+            singleLine = true,
+            label = { Text("URL HTTPS del directorio") },
+            placeholder = { Text("https://directorio.tudominio.com") }
+        )
+        Button(
+            onClick = {
+                onDirectoryServerUrlChange(directoryUrlDraft.trim())
+                localDiscoveryStatus = if (directoryUrlDraft.isBlank() || directoryUrlDraft.startsWith("https://", true)) {
+                    "Dirección del directorio guardada en este teléfono."
+                } else {
+                    "La dirección se guardó, pero debe comenzar con https:// para poder conectarse."
+                }
+            },
+            modifier = Modifier.fillMaxWidth(),
+            colors = ButtonDefaults.buttonColors(containerColor = Violet)
+        ) { Text("Guardar dirección") }
+        Text("No introduzcas una URL hasta que el servidor oficial de Zetzito esté desplegado y verificado. Nunca se aceptan conexiones HTTP sin cifrar.", color = Muted, fontSize = 11.sp)
+        Spacer(Modifier.height(12.dp))
         Text("Identidad de este dispositivo", fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
         Text(
             "Zetzito usa una clave criptográfica guardada en Android Keystore. La clave privada no se comparte ni sale del teléfono.",
