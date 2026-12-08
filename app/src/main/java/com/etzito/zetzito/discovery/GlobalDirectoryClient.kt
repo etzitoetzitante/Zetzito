@@ -117,6 +117,18 @@ class GlobalDirectoryClient(
         signedRequest(HttpMethod.Delete, "/v1/directory/block", body)
     }
 
+    suspend fun submitReport(targetUserId: String, reason: String, details: String? = null) {
+        require(targetUserId.matches(Regex("^[a-f0-9]{64}$")))
+        val normalizedReason = reason.uppercase()
+        require(normalizedReason in setOf("HARASSMENT", "SPAM", "UNDERAGE", "IMPERSONATION", "EXPLICIT_CONTENT", "OTHER"))
+        val body = JSONObject()
+            .put("targetUserId", targetUserId)
+            .put("reason", normalizedReason)
+            .apply { details?.trim()?.take(500)?.takeIf { it.isNotBlank() }?.let { put("details", it) } }
+            .toString()
+        signedRequest(HttpMethod.Post, "/v1/directory/report", body)
+    }
+
     override suspend fun publishActivity(userId: String, lastActiveAtEpochMillis: Long) {
         val identity = identityManager.getOrCreateIdentity()
         require(userId == identity.userId) { "Cannot publish activity for another device" }
