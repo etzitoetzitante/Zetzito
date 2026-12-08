@@ -272,6 +272,43 @@ and server have not yet been compiled together or tested against a deployed
 HTTPS endpoint.
 
 
+## Administrator moderation section
+
+The Android profile area exposes an **Administración** entry only when the
+configured HTTPS directory server confirms that the current device identity is
+authorized. The server is the authority; changing local preferences or editing
+the APK cannot grant administrator access.
+
+Configure the comma-separated allowlist on the server host:
+
+- `ZETZITO_ADMIN_USER_IDS` — SHA-256 device identity fingerprints authorized
+  to review reports. Values must be 64-character lowercase hexadecimal IDs.
+  Do not put this value in the Android app or commit it as a client-side secret.
+
+The authenticated moderator API is:
+
+- `GET /v1/directory/admin/reports?status=PENDING` — returns up to 200 newest
+  reports. Supported filters: `PENDING`, `REVIEWED`, `DISMISSED`, `ALL`.
+- `POST /v1/directory/admin/reports/{reportId}/review` — accepts
+  `{"resolution":"REVIEWED"}` or `{"resolution":"DISMISSED"}`, plus an
+  optional bounded moderator note.
+
+Every request uses the device's Keystore-backed ECDSA signature and the server
+checks the device fingerprint against `ZETZITO_ADMIN_USER_IDS`. Unauthorized
+devices receive HTTP 403. The moderation screen can list reports, mark them
+reviewed, or dismiss them. It does **not** yet suspend or ban accounts, delete
+content, send user-facing moderation notices, provide appeals, or support
+multiple staff roles. Marking a report reviewed is an administrative record,
+not proof that a violation was confirmed or that enforcement occurred.
+
+The current identity is device-specific. Reinstalling the app or changing
+devices may create a different fingerprint; update the server allowlist only
+after verifying the new identity through a trusted process. Treat report
+details and reporter/target pseudonymous IDs as sensitive moderation data.
+Before public launch, add a dedicated owner enrollment/recovery process,
+stronger audit logging, pagination, staff roles, retention controls, and an
+independent security review.
+
 ## Safety report email notifications
 
 Real directory profiles expose a **Denunciar** action in their discovery
