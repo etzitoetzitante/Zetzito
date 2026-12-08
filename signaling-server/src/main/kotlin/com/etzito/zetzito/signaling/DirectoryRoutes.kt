@@ -139,7 +139,7 @@ private suspend fun authenticateDirectoryRequest(
     val timestampText = call.request.headers["X-Zetzito-Timestamp"]
     val requestId = call.request.headers["X-Zetzito-Request-Id"]
     val signatureText = call.request.headers["X-Zetzito-Signature"]
-    fun reject(): Pair<String, String>? {
+    suspend fun reject(): Pair<String, String>? {
         call.respondText("Directory authentication failed", status = io.ktor.http.HttpStatusCode.Unauthorized)
         return null
     }
