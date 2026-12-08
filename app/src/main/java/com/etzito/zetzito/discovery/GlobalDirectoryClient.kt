@@ -55,7 +55,7 @@ class GlobalDirectoryClient(
             .put("countryCode", profile.countryCode)
             .put("showNearby", showNearby && geohash != null)
             .put("showCountry", showCountry)
-            .apply { profile.city?.take(80)?.let { put("city", it) }; geohash?.let { put("geohash", it) } }
+            .apply { geohash?.let { put("geohash", it) } }
             .toString()
         signedRequest(HttpMethod.Post, "/v1/directory/profile", body)
     }
