@@ -402,7 +402,7 @@ private fun ProfileScreen(profile: UserProfile, onEdit: () -> Unit, onAlbums: ()
             fontSize = 26.sp, fontWeight = FontWeight.Bold
         )
         if (profile.age.isNotBlank()) {
-            Text(profile.age + stringResource(R.string.years_suffix), color = Muted, fontSize = 14.sp)
+            Text(stringResource(R.string.age_years, profile.age), color = Muted, fontSize = 14.sp)
         }
         Text(stringResource(R.string.profile_intro), color = Muted, fontSize = 13.sp)
         Spacer(Modifier.height(18.dp))
@@ -420,7 +420,7 @@ private fun ProfileScreen(profile: UserProfile, onEdit: () -> Unit, onAlbums: ()
             colors = ButtonDefaults.buttonColors(containerColor = Violet)
         ) { Text(stringResource(R.string.edit_my_info)) }
         Spacer(Modifier.height(12.dp))
-        ProfileOption("Mis álbumes", stringResource(R.string.manage_shared_photos), onClick = onAlbums)
+        ProfileOption(stringResource(R.string.my_albums_title), stringResource(R.string.manage_shared_photos), onClick = onAlbums)
         ProfileOption(stringResource(R.string.privacy_security), stringResource(R.string.control_content_visibility))
         ProfileOption(stringResource(R.string.preferences), stringResource(R.string.discovery_notifications))
         Spacer(Modifier.weight(1f))
@@ -443,6 +443,7 @@ private fun EditProfileScreen(
     var city by remember(initialProfile) { mutableStateOf(initialProfile.city) }
     var bio by remember(initialProfile) { mutableStateOf(initialProfile.bio) }
     var error by remember { mutableStateOf("") }
+    val context = androidx.compose.ui.platform.LocalContext.current
 
     Column(Modifier.fillMaxSize()) {
         Row(
@@ -502,10 +503,10 @@ private fun EditProfileScreen(
                     onClick = {
                         val parsedAge = age.toIntOrNull()
                         error = when {
-                            name.isBlank() -> stringResource(R.string.error_name)
-                            parsedAge == null -> stringResource(R.string.error_age)
-                            parsedAge < 18 -> stringResource(R.string.error_underage)
-                            parsedAge > 120 -> stringResource(R.string.error_age_limit)
+                            name.isBlank() -> context.getString(R.string.error_name)
+                            parsedAge == null -> context.getString(R.string.error_age)
+                            parsedAge < 18 -> context.getString(R.string.error_underage)
+                            parsedAge > 120 -> context.getString(R.string.error_age_limit)
                             else -> ""
                         }
                         if (error.isEmpty()) {
@@ -569,7 +570,7 @@ private fun AlbumScreen(
         Row(Modifier.fillMaxWidth().padding(vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
             TextButton(onClick = onBack) { Text(stringResource(R.string.back)) }
             Spacer(Modifier.width(8.dp))
-            Text("Mis álbumes", fontSize = 22.sp, fontWeight = FontWeight.Bold)
+            Text(stringResource(R.string.my_albums_title), fontSize = 22.sp, fontWeight = FontWeight.Bold)
         }
         Text(stringResource(R.string.albums_intro), color = Muted, fontSize = 12.sp, lineHeight = 18.sp)
         Spacer(Modifier.height(16.dp))
@@ -603,7 +604,7 @@ private fun AlbumScreen(
         Spacer(Modifier.height(18.dp))
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
             Text(stringResource(R.string.content), fontWeight = FontWeight.Bold, fontSize = 18.sp)
-            Text(media.size.toString() + stringResource(R.string.files_suffix), color = Muted, fontSize = 12.sp)
+            Text(stringResource(R.string.files_count, media.size), color = Muted, fontSize = 12.sp)
         }
         Spacer(Modifier.height(8.dp))
         if (media.isEmpty()) {
@@ -730,7 +731,7 @@ private fun MediaPreviewDialog(item: AlbumMedia, isPrivate: Boolean, onDismiss: 
         ) {
             Column(Modifier.fillMaxWidth().padding(12.dp)) {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                    Text(if (isPrivate) "🔒 Vista privada" else stringResource(R.string.media_preview), fontWeight = FontWeight.Bold)
+                    Text(if (isPrivate) stringResource(R.string.private_preview) else stringResource(R.string.media_preview), fontWeight = FontWeight.Bold)
                     TextButton(onClick = onDismiss) { Text(stringResource(R.string.close), color = Pink) }
                 }
                 if (isVideo) {
