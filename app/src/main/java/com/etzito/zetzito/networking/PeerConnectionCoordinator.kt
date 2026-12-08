@@ -47,6 +47,8 @@ class PeerConnectionCoordinator(
     @Volatile private var dispatcher: WebRtcSignalingDispatcher? = null
     @Volatile private var peer: WebRtcPeerManager? = null
     @Volatile private var authenticated = false
+    @Volatile private var localUserId: String? = null
+    private val receivedMessageIds = LinkedHashSet<String>()
     @Volatile private var remoteChallengeAnswered = false
     @Volatile private var localChallengeVerified = false
 
@@ -80,7 +82,14 @@ class PeerConnectionCoordinator(
     /** Chat is blocked until both devices have verified each other's key. */
     fun sendMessage(message: String): Boolean {
         if (!authenticated || closed.get()) return false
-        return peer?.sendMessage(message) ?: false
+        val session = dispatcher?.sessionId ?: return false
+        val localId = localUserId ?: return false
+        return try {
+            val envelope = ChatMessageEnvelope.create(session, localId, remoteUserId, message)
+            peer?.sendMessage(envelope.toJson()) ?: false
+        } catch (_: Exception) {
+            false
+        }
     }
 
     suspend fun disconnect() {
@@ -96,6 +105,7 @@ class PeerConnectionCoordinator(
     fun close() {
         if (!closed.compareAndSet(false, true)) return
         authenticated = false
+        synchronized(receivedMessageIds) { receivedMessageIds.clear() }
         dispatcher?.close()
         dispatcher = null
         peer?.close()
@@ -112,6 +122,7 @@ class PeerConnectionCoordinator(
         }
         require(iceServers.isNotEmpty()) { "At least one STUN/TURN server is required" }
         val connection = signalingClient.connect(serverUrl)
+        localUserId = connection.authenticatedUserId
         try {
             val peerManager = WebRtcPeerManager(appContext, iceServers, createPeerListener())
             val signalingDispatcher = WebRtcSignalingDispatcher(
@@ -160,7 +171,34 @@ class PeerConnectionCoordinator(
         }
 
         override fun onMessageReceived(message: String) {
-            if (authenticated && !closed.get()) listener.onMessageReceived(message)
+            if (!authenticated || closed.get()) return
+            val session = dispatcher?.sessionId ?: return
+            val localId = localUserId ?: return
+            try {
+                val envelope = ChatMessageEnvelope.parse(
+                    raw = message,
+                    expectedSessionId = session,
+                    expectedSenderId = remoteUserId,
+                    expectedRecipientId = localId
+                )
+                val isNew = synchronized(receivedMessageIds) {
+                    if (!receivedMessageIds.add(envelope.messageId)) {
+                        false
+                    } else {
+                        while (receivedMessageIds.size > MAX_REMEMBERED_MESSAGE_IDS) {
+                            val iterator = receivedMessageIds.iterator()
+                            if (iterator.hasNext()) {
+                                iterator.next()
+                                iterator.remove()
+                            } else break
+                        }
+                        true
+                    }
+                }
+                if (isNew) listener.onMessageReceived(envelope.text)
+            } catch (error: Exception) {
+                listener.onError(error.message ?: "Invalid peer chat message")
+            }
         }
 
         override fun onError(message: String) { listener.onError(message) }
@@ -246,5 +284,9 @@ class PeerConnectionCoordinator(
             authenticated = true
             listener.onPeerAuthenticated()
         }
+    }
+
+    companion object {
+        private const val MAX_REMEMBERED_MESSAGE_IDS = 256
     }
 }
