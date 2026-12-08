@@ -78,4 +78,14 @@
     <string name="tab_profile">Profile</string>
     <string name="age_years">%1$s years old</string>
     <string name="files_count">%1$d files</string>
+    <string name="language_system_default">Follow device language</string>
+    <string name="language_spanish">Spanish</string>
+    <string name="language_english">English</string>
+    <string name="language_french">French</string>
+    <string name="language_portuguese">Portuguese</string>
+    <string name="language_german">German</string>
+    <string name="language_italian">Italian</string>
+    <string name="language_title">App language</string>
+    <string name="language_description">Choose Zetzito\'s language. If you follow the device language, the app detects it automatically and uses Spanish when it is unavailable.</string>
+    <string name="language_restart_note">The change is applied automatically. Some screens may restart.</string>
 </resources>
