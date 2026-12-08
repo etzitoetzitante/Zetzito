@@ -46,7 +46,9 @@ data class PublicDiscoveryProfile(
     val countryCode: String,
     val approximateDistanceKm: Int?,
     val lastActiveAtEpochMillis: Long,
-    val presenceState: PresenceState
+    val presenceState: PresenceState,
+    /** Public signing key advertised for later peer authentication. */
+    val publicKeyBase64: String? = null
 ) {
     init {
         require(userId.isNotBlank())
