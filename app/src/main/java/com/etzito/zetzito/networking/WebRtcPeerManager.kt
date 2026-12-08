@@ -35,7 +35,7 @@ class WebRtcPeerManager(
     private val factory: PeerConnectionFactory
     private var peerConnection: PeerConnection? = null
     private var dataChannel: DataChannel? = null
-    private var dataChannelRegistered = false
+    private var dataChannelRegistered = false\n    private var remoteDescriptionSet = false\n    private val pendingRemoteCandidates = mutableListOf<IceCandidate>()
 
     init {
         require(iceServers.isNotEmpty()) {
@@ -179,7 +179,7 @@ class WebRtcPeerManager(
         require(sdp.isNotBlank() && sdp.length <= MAX_SDP_CHARS) { "Invalid or oversized SDP" }
         val description = SessionDescription(type, sdp)
         peerConnection?.setRemoteDescription(object : SdpObserverAdapter() {
-            override fun onSetSuccess() = onSuccess()
+            override fun onSetSuccess() {\n                remoteDescriptionSet = true\n                val queued = pendingRemoteCandidates.toList()\n                pendingRemoteCandidates.clear()\n                queued.forEach { candidate ->\n                    val added = peerConnection?.addIceCandidate(candidate) ?: false\n                    if (!added) listener.onError("Could not add queued remote ICE candidate")\n                }\n                onSuccess()\n            }
             override fun onCreateFailure(error: String) = listener.onError(error)
             override fun onSetFailure(error: String) = listener.onError(error)
         }, description) ?: listener.onError("Peer connection is unavailable")
@@ -199,7 +199,7 @@ class WebRtcPeerManager(
     companion object {
         private const val CHAT_CHANNEL_LABEL = "zetzito-chat-v1"
         private const val MAX_CHAT_MESSAGE_CHARS = 8 * 1024
-        private const val MAX_SDP_CHARS = 64 * 1024
+        private const val MAX_SDP_CHARS = 64 * 1024\n        private const val MAX_PENDING_ICE_CANDIDATES = 256
         @Volatile private var factoryInitialized = false
 
         @Synchronized
