@@ -9,6 +9,9 @@ import java.security.KeyFactory
 import java.security.MessageDigest
 import java.security.Signature
 import java.security.spec.X509EncodedKeySpec
+import java.io.File
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
 import java.util.Base64
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.ConcurrentLinkedDeque
@@ -36,6 +39,86 @@ private data class DirectoryProfile(
     val showCountry: Boolean,
     @Volatile var lastActiveAt: Long
 )
+
+
+private val directoryReports = ConcurrentLinkedDeque<JsonObject>()
+private val directoryStateLock = Any()
+private val directoryStateFile = File(System.getenv("ZETZITO_DATA_DIR") ?: "data", "directory-state.json")
+
+private fun loadDirectoryState() {
+    if (!directoryStateFile.isFile) return
+    runCatching {
+        val root = Json.parseToJsonElement(directoryStateFile.readText()).jsonObject
+        root["profiles"]?.jsonArray?.forEach { item ->
+            val v = item.jsonObject
+            val p = DirectoryProfile(
+                userId = v["userId"]!!.jsonPrimitive.content,
+                publicKey = v["publicKey"]!!.jsonPrimitive.content,
+                displayName = v["displayName"]!!.jsonPrimitive.content,
+                age = v["age"]!!.jsonPrimitive.int,
+                countryCode = v["countryCode"]!!.jsonPrimitive.content,
+                city = v["city"]?.jsonPrimitive?.contentOrNull,
+                geohash = v["geohash"]?.jsonPrimitive?.contentOrNull,
+                showNearby = v["showNearby"]?.jsonPrimitive?.booleanOrNull ?: false,
+                showCountry = v["showCountry"]?.jsonPrimitive?.booleanOrNull ?: false,
+                lastActiveAt = v["lastActiveAt"]!!.jsonPrimitive.long
+            )
+            val now = System.currentTimeMillis()
+            if (p.userId.matches(Regex("^[a-f0-9]{64}$")) && p.age in 18..99 &&
+                p.countryCode.matches(Regex("^[A-Z]{2}$")) && p.lastActiveAt <= now &&
+                now - p.lastActiveAt < DIRECTORY_WINDOW_MS) directoryProfiles[p.userId] = p
+        }
+        root["blocks"]?.jsonObject?.forEach { (owner, targets) ->
+            if (owner.matches(Regex("^[a-f0-9]{64}$"))) {
+                val valid = targets.jsonArray.mapNotNull { it.jsonPrimitive.contentOrNull }
+                    .filter { it.matches(Regex("^[a-f0-9]{64}$")) && it != owner }
+                directoryBlocks[owner] = ConcurrentHashMap.newKeySet<String>().also { it.addAll(valid) }
+            }
+        }
+        root["reports"]?.jsonArray?.forEach { item ->
+            val r = item.jsonObject
+            val submitted = r["submittedAt"]?.jsonPrimitive?.longOrNull ?: 0L
+            if (System.currentTimeMillis() - submitted < 180L * 24 * 60 * 60 * 1000) directoryReports.addLast(r)
+        }
+    }.onFailure { System.err.println("Could not load directory state: " + it.message) }
+}
+
+private fun persistDirectoryState() {
+    synchronized(directoryStateLock) {
+        runCatching {
+            val profiles = JsonArray(directoryProfiles.values.map { p ->
+                buildJsonObject {
+                    put("userId", p.userId); put("publicKey", p.publicKey)
+                    put("displayName", p.displayName); put("age", p.age)
+                    put("countryCode", p.countryCode)
+                    p.city?.let { put("city", it) }; p.geohash?.let { put("geohash", it) }
+                    put("showNearby", p.showNearby); put("showCountry", p.showCountry)
+                    put("lastActiveAt", p.lastActiveAt)
+                }
+            })
+            val blocks = buildJsonObject {
+                directoryBlocks.forEach { (owner, targets) ->
+                    put(owner, JsonArray(targets.map { JsonPrimitive(it) }))
+                }
+            }
+            val root = buildJsonObject {
+                put("version", 1); put("profiles", profiles)
+                put("blocks", blocks); put("reports", JsonArray(directoryReports.toList()))
+            }
+            directoryStateFile.parentFile?.mkdirs()
+            val temp = File(directoryStateFile.parentFile, directoryStateFile.name + ".tmp")
+            temp.writeText(root.toString())
+            try {
+                Files.move(temp.toPath(), directoryStateFile.toPath(), StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE)
+            } catch (_: Exception) {
+                Files.move(temp.toPath(), directoryStateFile.toPath(), StandardCopyOption.REPLACE_EXISTING)
+            }
+        }.onFailure { System.err.println("Could not persist directory state: " + it.message) }
+    }
+}
+
+private val directoryStateInitialized = run { loadDirectoryState(); true }
+
 
 fun Route.directoryRoutes() {
     route("/v1/directory") {
@@ -67,6 +150,7 @@ fun Route.directoryRoutes() {
                 showNearby = showNearby && geohash != null, showCountry = showCountry,
                 lastActiveAt = System.currentTimeMillis()
             )
+            persistDirectoryState()
             call.respondText("{\"ok\":true}")
         }
 
@@ -77,12 +161,14 @@ fun Route.directoryRoutes() {
             val profile = directoryProfiles[auth.first]
                 ?: return@post call.respondText("Profile not registered", status = io.ktor.http.HttpStatusCode.NotFound)
             profile.lastActiveAt = System.currentTimeMillis()
+            persistDirectoryState()
             call.respondText("{\"ok\":true}")
         }
 
         delete("/profile") {
             val auth = authenticateDirectoryRequest(call, "DELETE", "/v1/directory/profile", "") ?: return@delete
             directoryProfiles.remove(auth.first)
+            persistDirectoryState()
             call.respondText("{\"ok\":true}")
         }
 
@@ -98,6 +184,8 @@ fun Route.directoryRoutes() {
                 return@post call.respondText("Invalid target user", status = io.ktor.http.HttpStatusCode.BadRequest)
             }
             directoryBlocks.computeIfAbsent(auth.first) { ConcurrentHashMap.newKeySet<String>() }.add(target)
+            persistDirectoryState()
+            revokeBlockedSessions(auth.first, target)
             call.respondText("{\"ok\":true}")
         }
 
@@ -113,7 +201,39 @@ fun Route.directoryRoutes() {
                 return@delete call.respondText("Invalid target user", status = io.ktor.http.HttpStatusCode.BadRequest)
             }
             directoryBlocks[auth.first]?.remove(target)
+            persistDirectoryState()
             call.respondText("{\"ok\":true}")
+        }
+
+
+        post("/report") {
+            val raw = call.receiveText()
+            if (raw.length > 2048) return@post call.respondText("Payload too large", status = io.ktor.http.HttpStatusCode.PayloadTooLarge)
+            val auth = authenticateDirectoryRequest(call, "POST", "/v1/directory/report", raw) ?: return@post
+            val body = runCatching { Json.parseToJsonElement(raw).jsonObject }.getOrNull()
+                ?: return@post call.respondText("Invalid JSON", status = io.ktor.http.HttpStatusCode.BadRequest)
+            val target = body["targetUserId"]?.jsonPrimitive?.contentOrNull.orEmpty()
+            val reason = body["reason"]?.jsonPrimitive?.contentOrNull.orEmpty().uppercase()
+            val details = body["details"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty().take(500)
+            val allowed = setOf("HARASSMENT", "SPAM", "UNDERAGE", "IMPERSONATION", "EXPLICIT_CONTENT", "OTHER")
+            if (!target.matches(Regex("^[a-f0-9]{64}$")) || target == auth.first || reason !in allowed) {
+                return@post call.respondText("Invalid report", status = io.ktor.http.HttpStatusCode.BadRequest)
+            }
+            val now = System.currentTimeMillis()
+            val recent = directoryReports.count {
+                it["reporterUserId"]?.jsonPrimitive?.contentOrNull == auth.first &&
+                    now - (it["submittedAt"]?.jsonPrimitive?.longOrNull ?: 0L) < 24L * 60 * 60 * 1000
+            }
+            if (recent >= 5) return@post call.respondText("Report limit reached", status = io.ktor.http.HttpStatusCode.TooManyRequests)
+            directoryReports.addLast(buildJsonObject {
+                put("reportId", java.util.UUID.randomUUID().toString())
+                put("reporterUserId", auth.first); put("targetUserId", target)
+                put("reason", reason); if (details.isNotBlank()) put("details", details)
+                put("submittedAt", now); put("status", "PENDING")
+            })
+            while (directoryReports.size > 10000) directoryReports.pollFirst()
+            persistDirectoryState()
+            call.respondText("{\"ok\":true,\"status\":\"received\"}")
         }
 
         get("/country") {
@@ -203,7 +323,7 @@ private suspend fun authenticateDirectoryRequest(
 }
 
 
-private fun isDirectoryBlocked(first: String, second: String): Boolean =
+internal fun isDirectoryBlocked(first: String, second: String): Boolean =
     directoryBlocks[first]?.contains(second) == true || directoryBlocks[second]?.contains(first) == true
 
 private fun allowDirectoryRequest(userId: String, now: Long): Boolean {
