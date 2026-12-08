@@ -108,7 +108,7 @@ The initial controls are available in Profile → Preferences: announce this dev
 - `DiscoveryDataSources.kt`: local and global transport contracts.
 - `NsdLocalDiscoveryDataSource.kt`: initial same-Wi-Fi NSD advertiser/browser with public-key fingerprint and 24-hour eligibility checks.
 
-Current status: same-Wi-Fi NSD discovery, the standalone signaling-server source, the authenticated Ktor WebSocket client, WebRTC peer transport, a peer-session coordinator, and peer-key authentication primitives exist in the repository. The global discovery directory and production signaling deployment are not available; the coordinator is not yet connected to the Compose UI and has not been tested between physical devices.
+Current status: same-Wi-Fi NSD discovery, an in-memory authenticated global directory prototype, the Android directory client and first Discover UI integration, the standalone signaling-server source, the authenticated Ktor WebSocket client, WebRTC peer transport, a peer-session coordinator, and peer-key authentication primitives exist in the repository. The directory and signaling services are not deployed; the peer coordinator is not yet connected to the Compose chat UI and has not been tested between physical devices.
 
 ## Remote connection implementation foundation
 
@@ -116,7 +116,7 @@ The Android app now declares:
 - Ktor Client with the OkHttp engine and WebSockets for a future secure signaling connection.
 - The native Android WebRTC SDK (io.github.webrtc-sdk:android) for peer connections and data channels.
 
-The Ktor and WebRTC client foundations and a peer-session coordinator now exist. No production signaling URL, STUN/TURN credentials, or global discovery directory is configured yet. The app must not show remote users as reachable until a live session lease confirms it.
+The Ktor and WebRTC client foundations and a peer-session coordinator now exist. No production signaling URL or STUN/TURN credentials are configured yet. The global directory exists as an undeployed in-memory prototype; no production endpoint is configured. The app must not show remote users as reachable until a live session lease confirms it.
 
 ### Planned remote handshake
 
