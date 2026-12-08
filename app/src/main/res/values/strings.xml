@@ -76,4 +76,6 @@
     <string name="tab_likes">Likes</string>
     <string name="tab_chats">Chats</string>
     <string name="tab_profile">Perfil</string>
+    <string name="age_years">%1$s años</string>
+    <string name="files_count">%1$d archivos</string>
 </resources>
