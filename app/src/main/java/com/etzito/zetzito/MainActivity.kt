@@ -13,6 +13,9 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
@@ -34,6 +37,7 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.window.Dialog
 import android.widget.ImageView
 import android.widget.VideoView
+import android.media.MediaMetadataRetriever
 
 private val Ink = Color(0xFF100D18)
 private val Panel = Color(0xFF1D1828)
@@ -614,17 +618,56 @@ private fun AlbumScreen(
                 )
             }
         } else {
-            LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp), contentPadding = PaddingValues(vertical = 8.dp)) {
+            LazyVerticalGrid(
+                columns = GridCells.Fixed(2),
+                modifier = Modifier.weight(1f),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+                contentPadding = PaddingValues(vertical = 8.dp)
+            ) {
                 items(media, key = { it.uri }) { item ->
-                    Card(colors = CardDefaults.cardColors(containerColor = Panel), shape = RoundedCornerShape(14.dp)) {
-                        Row(Modifier.fillMaxWidth().clickable { previewItem = item }.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Text(if (isPublic) "◎" else "🔒", color = Violet, fontSize = 23.sp)
-                            Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
-                                Text(item.name, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                Text(if (isPublic) "Toca para visualizar · guardado localmente" else "Privado · toca para visualizar", color = Muted, fontSize = 11.sp)
+                    val itemContext = androidx.compose.ui.platform.LocalContext.current
+                    val isVideoItem = remember(item.uri) {
+                        itemContext.contentResolver.getType(Uri.parse(item.uri)).orEmpty().startsWith("video/")
+                    }
+                    Column {
+                        Card(
+                            modifier = Modifier.fillMaxWidth().aspectRatio(1f).clickable { previewItem = item },
+                            colors = CardDefaults.cardColors(containerColor = Panel),
+                            shape = RoundedCornerShape(16.dp)
+                        ) {
+                            Box(Modifier.fillMaxSize()) {
+                                MediaThumbnail(item = item, modifier = Modifier.fillMaxSize())
+                                if (isVideoItem) {
+                                    Box(
+                                        Modifier.align(Alignment.Center).size(42.dp)
+                                            .clip(CircleShape).background(Color.Black.copy(alpha = 0.65f)),
+                                        contentAlignment = Alignment.Center
+                                    ) { Text("▶", color = Color.White, fontSize = 18.sp) }
+                                }
+                                if (!isPublic) {
+                                    Text(
+                                        "🔒",
+                                        modifier = Modifier.align(Alignment.TopEnd).padding(7.dp)
+                                            .clip(RoundedCornerShape(8.dp)).background(Color.Black.copy(alpha = 0.65f))
+                                            .padding(horizontal = 7.dp, vertical = 4.dp),
+                                        fontSize = 11.sp
+                                    )
+                                }
                             }
-                            TextButton(onClick = { onRemove(item) }) { Text("Quitar", color = Pink) }
                         }
+                        Text(
+                            item.name,
+                            modifier = Modifier.padding(start = 3.dp, top = 5.dp),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            fontSize = 11.sp
+                        )
+                        TextButton(
+                            onClick = { onRemove(item) },
+                            contentPadding = PaddingValues(horizontal = 4.dp, vertical = 0.dp),
+                            modifier = Modifier.height(30.dp)
+                        ) { Text("Quitar", color = Pink, fontSize = 11.sp) }
                     }
                 }
             }
@@ -639,6 +682,38 @@ private fun AlbumScreen(
             MediaPreviewDialog(item = item, isPrivate = !isPublic, onDismiss = { previewItem = null })
         }
     }
+}
+
+@Composable
+private fun MediaThumbnail(item: AlbumMedia, modifier: Modifier = Modifier) {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val uri = remember(item.uri) { Uri.parse(item.uri) }
+    val mimeType = remember(item.uri) { context.contentResolver.getType(uri).orEmpty() }
+    AndroidView(
+        factory = { viewContext ->
+            ImageView(viewContext).apply {
+                scaleType = ImageView.ScaleType.CENTER_CROP
+                contentDescription = item.name
+                try {
+                    if (mimeType.startsWith("video/")) {
+                        val retriever = MediaMetadataRetriever()
+                        try {
+                            retriever.setDataSource(viewContext, uri)
+                            setImageBitmap(retriever.getFrameAtTime(1_000_000))
+                        } finally {
+                            retriever.release()
+                        }
+                    } else {
+                        setImageURI(uri)
+                    }
+                } catch (_: Exception) {
+                    setImageDrawable(null)
+                    setBackgroundColor(android.graphics.Color.DKGRAY)
+                }
+            }
+        },
+        modifier = modifier
+    )
 }
 
 @Composable
