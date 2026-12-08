@@ -163,3 +163,16 @@ Build the server from the repository root with `docker build -t zetzito-signalin
 The Android Ktor client and server use the same signed challenge format: the server sends `AUTH_CHALLENGE` with a random URL-safe Base64 nonce; Android signs the UTF-8 bytes `ZETZITO_AUTH_V1|<nonce>|<userId>` using the private key held by Android Keystore; the client sends `AUTH` with `userId`, `publicKey`, and `signature`; the server recomputes the SHA-256 fingerprint and verifies the ECDSA signature before returning `AUTH_OK`.
 
 The handshake prevents a client from simply claiming another device ID without its private key. It does not create a human account, prove a real-world identity, or replace TLS. The server must be exposed only through HTTPS/WSS with TLS termination.
+## WebRTC data-channel foundation
+
+`networking/WebRtcPeerManager.kt` adds a data-only WebRTC peer manager. It initializes `PeerConnectionFactory`, accepts caller-provided ICE servers, creates an ordered `zetzito-chat-v1` DataChannel for the offerer, accepts remote offers and answers, emits local SDP and ICE callbacks, accepts remote ICE candidates, and sends/receives bounded UTF-8 text messages.
+
+This class intentionally does not request camera or microphone permissions and does not transmit media. The caller must:
+
+1. Supply valid STUN/TURN `PeerConnection.IceServer` entries (never hardcode long-lived TURN credentials).
+2. Bind `Listener` callbacks to the authenticated signaling session and relay SDP/ICE messages only to the authorized peer/session.
+3. Verify the remote device's signed challenge against the public key already trusted from discovery before allowing chat messages.
+4. Queue remote ICE candidates that arrive before the remote SDP has been set; the first manager revision currently expects the caller to sequence signaling correctly.
+5. Persist received chat messages locally and enforce blocking, consent, rate limits, and message-size policy at the application layer.
+
+The manager is not yet wired to the UI, signaling dispatcher, or local chat persistence. It has not yet been compiled in CodeAssist or tested between physical devices. A successful DataChannel connection is not proof of the remote human's identity; the application-level peer challenge is still mandatory.
