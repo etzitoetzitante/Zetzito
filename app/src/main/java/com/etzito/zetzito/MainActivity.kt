@@ -1242,6 +1242,22 @@ private fun AdministrationScreen(directoryServerUrl: String, onBack: () -> Unit)
     var loading by remember { mutableStateOf(false) }
     var status by remember { mutableStateOf("Cargando denuncias…") }
     var selectedFilter by remember { mutableStateOf("PENDING") }
+    var isOwner by remember { mutableStateOf(false) }
+    var moderators by remember { mutableStateOf<List<org.json.JSONObject>>(emptyList()) }
+    var inviteCode by remember { mutableStateOf("") }
+    var staffStatus by remember { mutableStateOf("") }
+
+    fun refreshStaff() {
+        scope.launch {
+            val client = runCatching { GlobalDirectoryClient(directoryServerUrl) }.getOrNull() ?: return@launch
+            try {
+                isOwner = client.checkOwnerAccess()
+                if (isOwner) moderators = client.fetchModerators()
+            } finally {
+                client.close()
+            }
+        }
+    }
 
     fun refresh() {
         scope.launch {
@@ -1265,7 +1281,10 @@ private fun AdministrationScreen(directoryServerUrl: String, onBack: () -> Unit)
         }
     }
 
-    LaunchedEffect(directoryServerUrl, selectedFilter) { refresh() }
+    LaunchedEffect(directoryServerUrl, selectedFilter) {
+        refresh()
+        refreshStaff()
+    }
 
     Column(Modifier.fillMaxSize().padding(horizontal = 18.dp)) {
         Row(Modifier.fillMaxWidth().padding(vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -1275,6 +1294,61 @@ private fun AdministrationScreen(directoryServerUrl: String, onBack: () -> Unit)
         }
         Text("Panel privado de moderación", color = Violet, fontWeight = FontWeight.SemiBold)
         Text("Las decisiones quedan registradas en el servidor y asociadas a tu identidad de administrador.", color = Muted, fontSize = 12.sp)
+        if (isOwner) {
+            Spacer(Modifier.height(14.dp))
+            Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = Panel), shape = RoundedCornerShape(16.dp)) {
+                Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Equipo de moderación", fontWeight = FontWeight.Bold)
+                    Text("Solo tú, como propietario, puedes invitar o retirar moderadores. Ellos podrán revisar denuncias, pero no administrar al equipo.", color = Muted, fontSize = 12.sp)
+                    Button(
+                        onClick = {
+                            scope.launch {
+                                val client = runCatching { GlobalDirectoryClient(directoryServerUrl) }.getOrNull()
+                                if (client != null) {
+                                    try {
+                                        val created = client.createModeratorInvite()
+                                        inviteCode = created.first
+                                        staffStatus = "Invitación válida durante 24 horas. Compártela en privado y una sola vez."
+                                    } catch (error: Exception) {
+                                        staffStatus = "No se pudo crear la invitación: ${error.message}"
+                                    } finally { client.close() }
+                                }
+                            }
+                        },
+                        colors = ButtonDefaults.buttonColors(containerColor = Violet)
+                    ) { Text("Crear invitación") }
+                    if (inviteCode.isNotBlank()) {
+                        Text("Código de invitación", color = Muted, fontSize = 11.sp)
+                        SelectionContainer { Text(inviteCode, fontWeight = FontWeight.Bold) }
+                    }
+                    if (staffStatus.isNotBlank()) Text(staffStatus, color = Muted, fontSize = 11.sp)
+                    Text("Moderadores autorizados: ${moderators.size}", fontWeight = FontWeight.SemiBold)
+                    moderators.forEach { moderator ->
+                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                            Column(Modifier.weight(1f)) {
+                                Text(moderator.optString("userId").take(16) + "…", fontSize = 12.sp)
+                                Text("Moderador · desde ${moderator.optLong("addedAt")}", color = Muted, fontSize = 10.sp)
+                            }
+                            TextButton(onClick = {
+                                val userId = moderator.optString("userId")
+                                scope.launch {
+                                    val client = runCatching { GlobalDirectoryClient(directoryServerUrl) }.getOrNull()
+                                    if (client != null) {
+                                        try {
+                                            client.revokeModerator(userId)
+                                            moderators = moderators.filterNot { it.optString("userId") == userId }
+                                            staffStatus = "Permisos de moderador revocados."
+                                        } catch (error: Exception) {
+                                            staffStatus = "No se pudo revocar: ${error.message}"
+                                        } finally { client.close() }
+                                    }
+                                }
+                            }) { Text("Revocar") }
+                        }
+                    }
+                }
+            }
+        }
         Spacer(Modifier.height(12.dp))
         Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -1365,6 +1439,8 @@ private fun PreferencesScreen(
     var publishCountry by remember { mutableStateOf(directoryPrefs.getBoolean("publish_country", false)) }
     var publishNearby by remember { mutableStateOf(directoryPrefs.getBoolean("publish_nearby", false)) }
     var directoryPublishStatus by remember { mutableStateOf("Tu perfil no se publica hasta que actives una opción y pulses Publicar.") }
+    var moderatorInviteDraft by remember { mutableStateOf("") }
+    var moderatorInviteStatus by remember { mutableStateOf("") }
     val directoryLocationPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         directoryPublishStatus = if (granted) "Permiso de ubicación aproximada concedido. Pulsa Publicar mi perfil otra vez." else "No se concedió ubicación; puedes publicar solo por país."
     }
@@ -1437,6 +1513,38 @@ private fun PreferencesScreen(
             colors = ButtonDefaults.buttonColors(containerColor = Violet)
         ) { Text("Guardar dirección") }
         Text("No introduzcas una URL hasta que el servidor oficial de Zetzito esté desplegado y verificado. Nunca se aceptan conexiones HTTP sin cifrar.", color = Muted, fontSize = 11.sp)
+        if (directoryServerUrl.startsWith("https://", true)) {
+            Spacer(Modifier.height(10.dp))
+            Text("Invitación de moderador", fontWeight = FontWeight.SemiBold)
+            Text("Si el propietario de Zetzito te compartió un código, introdúcelo aquí para aceptar el rol de moderador en este dispositivo.", color = Muted, fontSize = 11.sp)
+            OutlinedTextField(
+                value = moderatorInviteDraft,
+                onValueChange = { moderatorInviteDraft = it.trim() },
+                modifier = Modifier.fillMaxWidth(),
+                singleLine = true,
+                label = { Text("Código de invitación") }
+            )
+            Button(
+                onClick = {
+                    coroutineScope.launch {
+                        val client = runCatching { GlobalDirectoryClient(directoryServerUrl, identityManager) }.getOrNull()
+                        if (client != null) {
+                            try {
+                                client.acceptModeratorInvite(moderatorInviteDraft)
+                                moderatorInviteDraft = ""
+                                moderatorInviteStatus = "¡Listo! Este dispositivo ya tiene permisos de moderador. Vuelve a Perfil para actualizar el acceso."
+                            } catch (error: Exception) {
+                                moderatorInviteStatus = "No se pudo aceptar la invitación: ${error.message}"
+                            } finally { client.close() }
+                        }
+                    }
+                },
+                enabled = moderatorInviteDraft.length in 20..80,
+                modifier = Modifier.fillMaxWidth(),
+                colors = ButtonDefaults.buttonColors(containerColor = Violet)
+            ) { Text("Aceptar invitación") }
+            if (moderatorInviteStatus.isNotBlank()) Text(moderatorInviteStatus, color = Muted, fontSize = 11.sp)
+        }
         Spacer(Modifier.height(12.dp))
         PrivacySwitchCard(
             "Aparecer en mi país",
