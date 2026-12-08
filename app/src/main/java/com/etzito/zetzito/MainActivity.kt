@@ -64,11 +64,21 @@ private data class UserProfile(
 private const val PROFILE_PREFS = "zetzito_profile"
 private const val ALBUM_PREFS = "zetzito_albums"
 private data class AlbumMedia(val uri: String, val name: String)
-private fun loadAlbumMedia(context: Context): List<AlbumMedia> =
-    context.getSharedPreferences(ALBUM_PREFS, Context.MODE_PRIVATE).getStringSet("media", emptySet()).orEmpty()
+private fun loadAlbumMedia(context: Context, album: String): List<AlbumMedia> {
+    val prefs = context.getSharedPreferences(ALBUM_PREFS, Context.MODE_PRIVATE)
+    val key = if (album == "public") "public_media" else "private_media"
+    // Migrate the previous single album into the private album, never into public.
+    if (!prefs.contains("private_media") && !prefs.contains("public_media") && prefs.contains("media")) {
+        prefs.edit().putStringSet("private_media", prefs.getStringSet("media", emptySet())?.toSet() ?: emptySet())
+            .remove("media").apply()
+    }
+    return prefs.getStringSet(key, emptySet()).orEmpty()
         .mapNotNull { entry -> val p = entry.split("|", limit = 2); if (p.size == 2) AlbumMedia(p[0], p[1]) else null }
-private fun saveAlbumMedia(context: Context, media: List<AlbumMedia>) {
-    context.getSharedPreferences(ALBUM_PREFS, Context.MODE_PRIVATE).edit().putStringSet("media", media.map { it.uri + "|" + it.name }.toSet()).apply()
+}
+private fun saveAlbumMedia(context: Context, album: String, media: List<AlbumMedia>) {
+    val key = if (album == "public") "public_media" else "private_media"
+    context.getSharedPreferences(ALBUM_PREFS, Context.MODE_PRIVATE).edit()
+        .putStringSet(key, media.map { it.uri + "|" + it.name }.toSet()).apply()
 }
 private fun mediaDisplayName(context: Context, uri: Uri): String {
     var name = "Archivo multimedia"
@@ -134,15 +144,23 @@ private fun ZetzitoApp() {
     var profile by remember { mutableStateOf(loadProfile(context)) }
     var editingProfile by remember { mutableStateOf(false) }
     var managingAlbums by remember { mutableStateOf(false) }
-    var albumMedia by remember { mutableStateOf(loadAlbumMedia(context)) }
+    var selectedAlbum by remember { mutableStateOf("private") }
+    var privateMedia by remember { mutableStateOf(loadAlbumMedia(context, "private")) }
+    var publicMedia by remember { mutableStateOf(loadAlbumMedia(context, "public")) }
     val albumPicker = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(20)) { uris ->
         val additions = uris.map { uri ->
             try { context.contentResolver.takePersistableUriPermission(uri, android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION) } catch (_: Exception) { }
             AlbumMedia(uri.toString(), mediaDisplayName(context, uri))
         }
-        val updatedMedia = (albumMedia + additions).distinctBy { it.uri }
-        albumMedia = updatedMedia
-        saveAlbumMedia(context, updatedMedia)
+        if (selectedAlbum == "public") {
+            val updated = (publicMedia + additions).distinctBy { it.uri }
+            publicMedia = updated
+            saveAlbumMedia(context, "public", updated)
+        } else {
+            val updated = (privateMedia + additions).distinctBy { it.uri }
+            privateMedia = updated
+            saveAlbumMedia(context, "private", updated)
+        }
     }
 
     MaterialTheme(colorScheme = ZetzitoColors) {
@@ -173,13 +191,22 @@ private fun ZetzitoApp() {
                     AppTab.Profile -> {
                         if (managingAlbums) {
                             AlbumScreen(
-                                media = albumMedia,
+                                privateMedia = privateMedia,
+                                publicMedia = publicMedia,
+                                selectedAlbum = selectedAlbum,
+                                onSelectAlbum = { selectedAlbum = it },
                                 onAdd = { albumPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo)) },
                                 onRemove = { item ->
                                     try { context.contentResolver.releasePersistableUriPermission(Uri.parse(item.uri), android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION) } catch (_: Exception) { }
-                                    val updatedMedia = albumMedia.filterNot { it.uri == item.uri }
-                                    albumMedia = updatedMedia
-                                    saveAlbumMedia(context, updatedMedia)
+                                    if (selectedAlbum == "public") {
+                                        val updated = publicMedia.filterNot { it.uri == item.uri }
+                                        publicMedia = updated
+                                        saveAlbumMedia(context, "public", updated)
+                                    } else {
+                                        val updated = privateMedia.filterNot { it.uri == item.uri }
+                                        privateMedia = updated
+                                        saveAlbumMedia(context, "private", updated)
+                                    }
                                 },
                                 onBack = { managingAlbums = false }
                             )
@@ -509,46 +536,76 @@ private fun ProfileTextField(
 }
 
 @Composable
-private fun AlbumScreen(media: List<AlbumMedia>, onAdd: () -> Unit, onRemove: (AlbumMedia) -> Unit, onBack: () -> Unit) {
-    val context = androidx.compose.ui.platform.LocalContext.current
-    val prefs = remember { context.getSharedPreferences(ALBUM_PREFS, Context.MODE_PRIVATE) }
-    var visibility by remember { mutableStateOf(prefs.getString("visibility", "Privado") ?: "Privado") }
+private fun AlbumScreen(
+    privateMedia: List<AlbumMedia>,
+    publicMedia: List<AlbumMedia>,
+    selectedAlbum: String,
+    onSelectAlbum: (String) -> Unit,
+    onAdd: () -> Unit,
+    onRemove: (AlbumMedia) -> Unit,
+    onBack: () -> Unit
+) {
+    val media = if (selectedAlbum == "public") publicMedia else privateMedia
+    val isPublic = selectedAlbum == "public"
     Column(Modifier.fillMaxSize().padding(horizontal = 20.dp)) {
         Row(Modifier.fillMaxWidth().padding(vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
             TextButton(onClick = onBack) { Text("Volver") }
             Spacer(Modifier.width(8.dp))
             Text("Mis álbumes", fontSize = 22.sp, fontWeight = FontWeight.Bold)
         }
-        Text("Selecciona fotos y vídeos directamente desde el teléfono. Los archivos originales permanecen en tu dispositivo.", color = Muted, fontSize = 12.sp, lineHeight = 18.sp)
-        Spacer(Modifier.height(18.dp))
-        Button(onClick = onAdd, modifier = Modifier.fillMaxWidth(), colors = ButtonDefaults.buttonColors(containerColor = Violet)) { Text("＋ Añadir fotos o vídeos") }
-        Spacer(Modifier.height(20.dp))
-        Text("Quién puede ver este álbum", fontWeight = FontWeight.SemiBold)
-        listOf("Privado", "Contactos", "Público").forEach { option ->
-            Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Panel).padding(horizontal = 12.dp, vertical = 5.dp), verticalAlignment = Alignment.CenterVertically) {
-                RadioButton(selected = visibility == option, onClick = { visibility = option; prefs.edit().putString("visibility", option).apply() }, colors = RadioButtonDefaults.colors(selectedColor = Violet))
-                Column(Modifier.padding(start = 6.dp)) {
-                    Text(option, fontWeight = FontWeight.Medium)
-                    Text(when (option) { "Privado" -> "Solo tú puedes ver el contenido en este dispositivo."; "Contactos" -> "Preferencia guardada; compartir aún no está conectado."; else -> "Preferencia guardada; publicación aún no está conectada." }, color = Muted, fontSize = 11.sp)
-                }
+        Text("Dos espacios separados para que tú decidas qué contenido conservar en privado y qué contenido mostrar en tu perfil.", color = Muted, fontSize = 12.sp, lineHeight = 18.sp)
+        Spacer(Modifier.height(16.dp))
+        Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(Panel).padding(4.dp)) {
+            listOf("private" to "🔒 Privado", "public" to "🌐 Público").forEach { (key, label) ->
+                Button(
+                    onClick = { onSelectAlbum(key) },
+                    modifier = Modifier.weight(1f),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = if (selectedAlbum == key) Violet else Panel,
+                        contentColor = if (selectedAlbum == key) Ink else Color.White
+                    ),
+                    shape = RoundedCornerShape(10.dp)
+                ) { Text(label, fontSize = 12.sp) }
             }
         }
         Spacer(Modifier.height(14.dp))
+        Text(
+            if (isPublic) "Álbum público" else "Álbum privado",
+            fontSize = 20.sp, fontWeight = FontWeight.Bold
+        )
+        Text(
+            if (isPublic) "Contenido destinado a mostrarse en tu perfil cuando se habilite la conexión entre usuarios."
+            else "Solo tú puedes acceder a este contenido desde tu dispositivo. No aparece en tu perfil público.",
+            color = Muted, fontSize = 12.sp, lineHeight = 17.sp
+        )
+        Spacer(Modifier.height(14.dp))
+        Button(onClick = onAdd, modifier = Modifier.fillMaxWidth(), colors = ButtonDefaults.buttonColors(containerColor = Violet)) {
+            Text("＋ Añadir fotos o vídeos")
+        }
+        Spacer(Modifier.height(18.dp))
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
             Text("Contenido", fontWeight = FontWeight.Bold, fontSize = 18.sp)
             Text(media.size.toString() + " archivos", color = Muted, fontSize = 12.sp)
         }
+        Spacer(Modifier.height(8.dp))
         if (media.isEmpty()) {
-            Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) { EmptyState("Tu álbum está vacío", "Añade fotos o vídeos para organizarlos aquí.", "▧") }
+            Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
+                EmptyState(
+                    if (isPublic) "Tu álbum público está vacío" else "Tu álbum privado está vacío",
+                    if (isPublic) "Agrega aquí únicamente las fotos y vídeos que quieras mostrar en tu perfil."
+                    else "Tus archivos personales se quedan en este espacio privado.",
+                    if (isPublic) "◎" else "🔒"
+                )
+            }
         } else {
-            LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp), contentPadding = PaddingValues(vertical = 12.dp)) {
+            LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp), contentPadding = PaddingValues(vertical = 8.dp)) {
                 items(media, key = { it.uri }) { item ->
                     Card(colors = CardDefaults.cardColors(containerColor = Panel), shape = RoundedCornerShape(14.dp)) {
                         Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Text("▧", color = Violet, fontSize = 26.sp)
+                            Text(if (isPublic) "◎" else "🔒", color = Violet, fontSize = 23.sp)
                             Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
                                 Text(item.name, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                Text("Acceso local guardado", color = Muted, fontSize = 11.sp)
+                                Text(if (isPublic) "En álbum público · guardado localmente" else "Privado · guardado localmente", color = Muted, fontSize = 11.sp)
                             }
                             TextButton(onClick = { onRemove(item) }) { Text("Quitar", color = Pink) }
                         }
@@ -556,7 +613,11 @@ private fun AlbumScreen(media: List<AlbumMedia>, onAdd: () -> Unit, onRemove: (A
                 }
             }
         }
-        Text("La privacidad se guarda como preferencia local. Publicación y acceso remoto aún no están implementados. Una copia descargada por otra persona no podrá borrarse desde tu dispositivo.", color = Muted, fontSize = 11.sp, lineHeight = 16.sp, modifier = Modifier.padding(bottom = 12.dp))
+        Text(
+            if (isPublic) "Importante: aunque este álbum está separado del privado, todavía no se publica ni se transmite. La conexión remota se implementará después."
+            else "El contenido privado nunca se moverá al álbum público por sí solo. Si alguien guarda una copia compartida en el futuro, no podremos borrarla desde tu teléfono.",
+            color = Muted, fontSize = 11.sp, lineHeight = 16.sp, modifier = Modifier.padding(bottom = 12.dp)
+        )
     }
 }
 
