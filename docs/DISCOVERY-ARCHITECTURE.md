@@ -1,6 +1,6 @@
 # Zetzito — Hybrid Discovery Architecture
 
-**Status:** Initial implementation foundation. Network transports and backend are not implemented yet.
+**Status:** Android discovery and signaling foundations exist; a standalone in-memory Ktor rendezvous server has been added. Deployment, client authentication wiring, and WebRTC peer transport remain incomplete.
 
 ## Product decisions
 
@@ -143,4 +143,18 @@ The selected dependency versions are intentionally conservative for the reposito
 
 Do not place chat text, album metadata, image bytes, video bytes, passwords, private keys, or long-lived TURN credentials in signaling payloads. SDP and ICE can expose network metadata; retain them only as long as needed for negotiation and do not log them.
 
-**Current implementation status:** the Android client and protocol envelope exist, but no signaling server is deployed and no WebRTC peer connection is created. The next implementation step is a minimal Ktor Server WebSocket rendezvous service with authenticated device sessions, explicit invite/accept routing, short-lived rooms, rate limits, and no persistent chat storage.
+**Current implementation status:** `signaling-server/` now contains a standalone Ktor Server project with a WebSocket rendezvous endpoint at `/v1/signaling`, a `/health` route, Android-Keystore-compatible ECDSA challenge verification, in-memory peer sessions, explicit request/accept/reject routing, short-lived rooms, frame limits, and a basic per-device request rate limit. It is not deployed, has not been built or penetration-tested, and is not production-ready. The Android Ktor client is not yet wired to this authentication handshake. No WebRTC peer connection or remote chat transport is active.
+### Standalone signaling server
+
+The server is deliberately kept outside the Android Gradle settings so it does not interfere with CodeAssist's Android app sync. It can be built/deployed independently from `signaling-server/`.
+
+- WebSocket endpoint: `/v1/signaling` (must be exposed over `wss://` behind TLS in deployment).
+- Health endpoint: `/health`.
+- Authentication: server sends a random nonce; the device must return its SHA-256 public-key fingerprint and an ECDSA signature over `ZETZITO_AUTH_V1|<nonce>|<userId>` using its Android Keystore key.
+- Routing: only authenticated sender identities may relay; connection requests are explicitly accepted/rejected; SDP/ICE and peer-auth messages are relayed only for accepted, unexpired rooms.
+- State: peers and rooms are in memory only. Restarting the process drops all sessions. This first version is single-instance and does not provide a durable directory, account registration, push notifications, or offline delivery.
+- Rate limiting is process-local and basic; production deployment still needs stronger distributed abuse controls, TLS, monitoring, origin policy, operational secrets, and privacy/legal review.
+
+Build the server from the repository root with `docker build -t zetzito-signaling ./signaling-server`. Run it with a platform-provided `PORT` (defaults to 8080). Do not expose the plain HTTP/WebSocket listener directly to the public internet; terminate TLS at a trusted reverse proxy or hosting platform and configure the app with the resulting `wss://` URL.
+
+**Important:** the server code has not been compiled or tested in this environment. Treat this as an implementation draft until a real build and security review succeed.
