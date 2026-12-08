@@ -22,6 +22,7 @@ private const val DIRECTORY_AUTH_DOMAIN = "ZETZITO_DIRECTORY_V1"
 private val directoryProfiles = ConcurrentHashMap<String, DirectoryProfile>()
 private val directoryRequestIds = ConcurrentHashMap<String, Long>()
 private val directoryRequestTimes = ConcurrentHashMap<String, ConcurrentLinkedDeque<Long>>()
+private val directoryBlocks = ConcurrentHashMap<String, MutableSet<String>>()
 
 private data class DirectoryProfile(
     val userId: String,
@@ -85,6 +86,36 @@ fun Route.directoryRoutes() {
             call.respondText("{\"ok\":true}")
         }
 
+        post("/block") {
+            val raw = call.receiveText()
+            if (raw.length > 1024) return@post call.respondText("Payload too large", status = io.ktor.http.HttpStatusCode.PayloadTooLarge)
+            val auth = authenticateDirectoryRequest(call, "POST", "/v1/directory/block", raw) ?: return@post
+            val body = runCatching { Json.parseToJsonElement(raw).jsonObject }.getOrNull()
+                ?: return@post call.respondText("Invalid JSON", status = io.ktor.http.HttpStatusCode.BadRequest)
+            val target = body["targetUserId"]?.jsonPrimitive?.contentOrNull
+                ?: return@post call.respondText("Missing target user", status = io.ktor.http.HttpStatusCode.BadRequest)
+            if (!target.matches(Regex("^[a-f0-9]{64}$")) || target == auth.first) {
+                return@post call.respondText("Invalid target user", status = io.ktor.http.HttpStatusCode.BadRequest)
+            }
+            directoryBlocks.computeIfAbsent(auth.first) { ConcurrentHashMap.newKeySet<String>() }.add(target)
+            call.respondText("{\"ok\":true}")
+        }
+
+        delete("/block") {
+            val raw = call.receiveText()
+            if (raw.length > 1024) return@delete call.respondText("Payload too large", status = io.ktor.http.HttpStatusCode.PayloadTooLarge)
+            val auth = authenticateDirectoryRequest(call, "DELETE", "/v1/directory/block", raw) ?: return@delete
+            val body = runCatching { Json.parseToJsonElement(raw).jsonObject }.getOrNull()
+                ?: return@delete call.respondText("Invalid JSON", status = io.ktor.http.HttpStatusCode.BadRequest)
+            val target = body["targetUserId"]?.jsonPrimitive?.contentOrNull
+                ?: return@delete call.respondText("Missing target user", status = io.ktor.http.HttpStatusCode.BadRequest)
+            if (!target.matches(Regex("^[a-f0-9]{64}$")) || target == auth.first) {
+                return@delete call.respondText("Invalid target user", status = io.ktor.http.HttpStatusCode.BadRequest)
+            }
+            directoryBlocks[auth.first]?.remove(target)
+            call.respondText("{\"ok\":true}")
+        }
+
         get("/country") {
             val code = call.request.queryParameters["code"]?.uppercase().orEmpty()
             if (!code.matches(Regex("^[A-Z]{2}$"))) return@get call.respondText("Invalid country", status = io.ktor.http.HttpStatusCode.BadRequest)
@@ -92,7 +123,7 @@ fun Route.directoryRoutes() {
             val now = System.currentTimeMillis()
             pruneDirectory(now)
             val result = directoryProfiles.values.asSequence()
-                .filter { it.userId != auth.first && it.showCountry && it.countryCode == code && now - it.lastActiveAt in 0 until DIRECTORY_WINDOW_MS }
+                .filter { it.userId != auth.first && !isDirectoryBlocked(auth.first, it.userId) && it.showCountry && it.countryCode == code && now - it.lastActiveAt in 0 until DIRECTORY_WINDOW_MS }
                 .sortedByDescending { it.lastActiveAt }
                 .take(100)
                 .map { it.toJson(now, null) }
@@ -117,7 +148,7 @@ fun Route.directoryRoutes() {
             val now = System.currentTimeMillis()
             pruneDirectory(now)
             val result = directoryProfiles.values.asSequence()
-                .filter { it.userId != auth.first && it.showNearby && it.geohash != null && now - it.lastActiveAt in 0 until DIRECTORY_WINDOW_MS }
+                .filter { it.userId != auth.first && !isDirectoryBlocked(auth.first, it.userId) && it.showNearby && it.geohash != null && now - it.lastActiveAt in 0 until DIRECTORY_WINDOW_MS }
                 .mapNotNull { profile ->
                     val center = decodeGeohashCenter(profile.geohash!!)
                     val distance = haversineKm(queryCenter.first, queryCenter.second, center.first, center.second)
@@ -171,6 +202,9 @@ private suspend fun authenticateDirectoryRequest(
     return userId to publicKey
 }
 
+
+private fun isDirectoryBlocked(first: String, second: String): Boolean =
+    directoryBlocks[first]?.contains(second) == true || directoryBlocks[second]?.contains(first) == true
 
 private fun allowDirectoryRequest(userId: String, now: Long): Boolean {
     val times = directoryRequestTimes.computeIfAbsent(userId) { ConcurrentLinkedDeque() }
