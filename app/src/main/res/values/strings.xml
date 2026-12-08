@@ -88,4 +88,19 @@
     <string name="language_title">Idioma de la aplicación</string>
     <string name="language_description">Elige el idioma de Zetzito. Si seleccionas el idioma del dispositivo, la app lo detectará automáticamente y usará español si no está disponible.</string>
     <string name="language_restart_note">El cambio se aplica automáticamente. Algunas pantallas pueden reiniciarse.</string>
+    <string name="filter_all">Todas las identidades</string>
+    <string name="identity_gay_man">Hombre gay</string>
+    <string name="identity_trans_person">Persona trans</string>
+    <string name="identity_bisexual_man">Hombre bisexual</string>
+    <string name="no_results_title">No encontramos perfiles</string>
+    <string name="no_results_message">Prueba ampliar la distancia o quitar algunos filtros.</string>
+    <string name="discovery_filters">Filtros de descubrimiento</string>
+    <string name="filter_identity">Identidad</string>
+    <string name="filter_distance">Distancia máxima: %1$d km</string>
+    <string name="filter_demo_notice">Los filtros funcionan con perfiles de demostración. La actividad real de 24 horas se conectará cuando implementemos la red entre usuarios.</string>
+    <string name="apply_filters">Aplicar</string>
+    <string name="clear_filters">Limpiar</string>
+    <string name="liked">♥  Te gusta</string>
+    <string name="about_person">Sobre esta persona</string>
+    <string name="likes_saved_notice">Perfiles que guardaste con un like en este dispositivo.</string>
 </resources>
