@@ -12,6 +12,8 @@ import org.webrtc.SessionDescription
 import java.security.MessageDigest
 import java.security.SecureRandom
 import java.util.Base64
+import java.util.UUID
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicBoolean
 
 /**
@@ -42,6 +44,7 @@ class PeerChatSessionController(
     private val identity by lazy { identityManager.getOrCreateIdentity() }
     private val closed = AtomicBoolean(false)
     private val random = SecureRandom()
+    private val seenMessageIds = ConcurrentHashMap.newKeySet<String>()
     private val peer: WebRtcPeerManager
     private val signalingClient = KtorSignalingClient(identityManager = identityManager)
     @Volatile private var connection: SignalingConnection? = null
@@ -83,8 +86,30 @@ class PeerChatSessionController(
             }
 
             override fun onMessageReceived(message: String) {
-                if (authenticated) listener.onMessage(message)
-                else listener.onError("Se descartó un mensaje recibido antes de autenticar el otro dispositivo.")
+                if (!authenticated) {
+                    listener.onError("Se descartó un mensaje recibido antes de autenticar el otro dispositivo.")
+                    return
+                }
+                try {
+                    val envelope = JSONObject(message)
+                    require(envelope.getInt("version") == CHAT_PROTOCOL_VERSION)
+                    val messageId = envelope.getString("id")
+                    val sentAt = envelope.getLong("sentAt")
+                    val text = envelope.getString("text")
+                    val now = System.currentTimeMillis()
+                    require(messageId.length in 16..128)
+                    require(kotlin.math.abs(now - sentAt) <= MESSAGE_MAX_AGE_MILLIS)
+                    require(text.isNotBlank() && text.length <= MAX_CHAT_TEXT_CHARS)
+                    if (seenMessageIds.add(messageId)) {
+                        if (seenMessageIds.size > MAX_SEEN_MESSAGES) {
+                            val iterator = seenMessageIds.iterator()
+                            if (iterator.hasNext()) seenMessageIds.remove(iterator.next())
+                        }
+                        listener.onMessage(text)
+                    }
+                } catch (error: Exception) {
+                    listener.onError("Mensaje P2P inválido: ${error.message ?: "formato incorrecto"}")
+                }
             }
 
             override fun onError(message: String) {
@@ -171,8 +196,14 @@ class PeerChatSessionController(
     }
 
     fun sendMessage(message: String): Boolean {
-        if (!authenticated || closed.get()) return false
-        return peer.sendMessage(message)
+        if (!authenticated || closed.get() || message.isBlank() || message.length > MAX_CHAT_TEXT_CHARS) return false
+        val envelope = JSONObject()
+            .put("version", CHAT_PROTOCOL_VERSION)
+            .put("id", UUID.randomUUID().toString())
+            .put("sentAt", System.currentTimeMillis())
+            .put("text", message)
+            .toString()
+        return peer.sendMessage(envelope)
     }
 
     fun close() {
@@ -271,6 +302,10 @@ class PeerChatSessionController(
 
     companion object {
         private const val PEER_AUTH_DOMAIN = "ZETZITO_PEER_AUTH_V1"
+        private const val CHAT_PROTOCOL_VERSION = 1
+        private const val MAX_CHAT_TEXT_CHARS = 8192
+        private const val MESSAGE_MAX_AGE_MILLIS = 5 * 60 * 1000L
+        private const val MAX_SEEN_MESSAGES = 2048
 
         fun defaultIceServers(): List<PeerConnection.IceServer> = listOf(
             PeerConnection.IceServer.builder("stun:stun.l.google.com:19302").createIceServer()
