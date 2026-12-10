@@ -8,6 +8,7 @@ import org.json.JSONObject
 import org.webrtc.IceCandidate
 import org.webrtc.PeerConnection
 import org.webrtc.SessionDescription
+import java.security.MessageDigest
 import java.util.concurrent.atomic.AtomicBoolean
 
 /**
@@ -49,12 +50,20 @@ class PeerConnectionCoordinator(
     @Volatile private var peer: WebRtcPeerManager? = null
     @Volatile private var authenticated = false
     @Volatile private var localUserId: String? = null
+    @Volatile private var localIsInitiator = false
+    @Volatile private var localOfferHash: String? = null
+    @Volatile private var localAnswerHash: String? = null
+    @Volatile private var remoteOfferHash: String? = null
+    @Volatile private var remoteAnswerHash: String? = null
+    @Volatile private var sdpTranscriptHash: String? = null
+    @Volatile private var authenticationStarted = false
     private val receivedMessageIds = LinkedHashSet<String>()
     @Volatile private var remoteChallengeAnswered = false
     @Volatile private var localChallengeVerified = false
 
     /** Connect and send a request to the known remote device. */
     suspend fun startOutgoing(): String {
+        localIsInitiator = true
         initializeTransport()
         val activeDispatcher = checkNotNull(dispatcher)
         return activeDispatcher.requestConnection()
@@ -62,6 +71,7 @@ class PeerConnectionCoordinator(
 
     /** Connect to signaling and wait for a request from the known remote device. */
     suspend fun startListening() {
+        localIsInitiator = false
         initializeTransport()
     }
 
@@ -71,7 +81,6 @@ class PeerConnectionCoordinator(
         val activeDispatcher = checkNotNull(dispatcher) { "Signaling is not connected" }
         check(activeDispatcher.sessionId != null) { "There is no incoming request to accept" }
         activeDispatcher.acceptConnection()
-        beginMutualAuthentication(activeDispatcher)
     }
 
     /** Reject an incoming request and release the session. */
@@ -165,6 +174,7 @@ class PeerConnectionCoordinator(
 
     private fun createPeerListener() = object : WebRtcPeerManager.Listener {
         override fun onLocalDescription(type: SessionDescription.Type, sdp: String) {
+            recordSdpDescription(type, sdp, isLocal = true)
             scope.launch {
                 try {
                     when (type) {
@@ -235,10 +245,8 @@ class PeerConnectionCoordinator(
 
         override fun onConnectionAccepted() {
             listener.onConnectionAccepted()
-            val activeDispatcher = dispatcher ?: return
             scope.launch {
                 try {
-                    beginMutualAuthentication(activeDispatcher)
                     peer?.createOffer()
                 } catch (error: Exception) {
                     listener.onError(error.message ?: "Could not start peer negotiation")
@@ -257,14 +265,26 @@ class PeerConnectionCoordinator(
             close()
         }
 
+        override fun onRemoteDescription(type: SignalingMessageType, sdp: String) {
+            val descriptionType = when (type) {
+                SignalingMessageType.SDP_OFFER -> SessionDescription.Type.OFFER
+                SignalingMessageType.SDP_ANSWER -> SessionDescription.Type.ANSWER
+                else -> return
+            }
+            recordSdpDescription(descriptionType, sdp, isLocal = false)
+        }
+
         override fun onPeerAuthMessage(type: SignalingMessageType, payload: JSONObject) {
             val activeDispatcher = dispatcher ?: return
             scope.launch {
                 try {
+                    val transcriptHash = checkNotNull(sdpTranscriptHash) {
+                        "WebRTC SDP transcript is not ready for peer authentication"
+                    }
                     when (type) {
                         SignalingMessageType.PEER_AUTH_CHALLENGE -> {
                             val response = authenticator.createResponse(
-                                checkNotNull(activeDispatcher.sessionId), payload
+                                checkNotNull(activeDispatcher.sessionId), payload, transcriptHash
                             )
                             activeDispatcher.sendPeerAuthResponse(response)
                             remoteChallengeAnswered = true
@@ -272,7 +292,7 @@ class PeerConnectionCoordinator(
                         }
                         SignalingMessageType.PEER_AUTH_RESPONSE -> {
                             val verified = authenticator.verifyResponse(
-                                checkNotNull(activeDispatcher.sessionId), payload
+                                checkNotNull(activeDispatcher.sessionId), payload, transcriptHash
                             )
                             if (!verified) throw SecurityException("Remote device identity verification failed")
                             localChallengeVerified = true
@@ -296,12 +316,52 @@ class PeerConnectionCoordinator(
         }
     }
 
-    private suspend fun beginMutualAuthentication(activeDispatcher: WebRtcSignalingDispatcher) {
-        if (localChallengeVerified || closed.get()) return
-        val session = checkNotNull(activeDispatcher.sessionId) { "Signaling session is missing" }
-        val challenge = authenticator.createChallenge(session)
-        activeDispatcher.sendPeerAuthChallenge(challenge)
+    private fun recordSdpDescription(
+        type: SessionDescription.Type,
+        sdp: String,
+        isLocal: Boolean
+    ) {
+        val hash = sha256Hex(sdp)
+        val startAuthentication = synchronized(this) {
+            when (type) {
+                SessionDescription.Type.OFFER -> {
+                    if (isLocal) localOfferHash = hash else remoteOfferHash = hash
+                }
+                SessionDescription.Type.ANSWER -> {
+                    if (isLocal) localAnswerHash = hash else remoteAnswerHash = hash
+                }
+                else -> Unit
+            }
+            val offerHash = if (localIsInitiator) localOfferHash else remoteOfferHash
+            val answerHash = if (localIsInitiator) remoteAnswerHash else localAnswerHash
+            val session = dispatcher?.sessionId
+            if (!authenticationStarted && session != null && offerHash != null && answerHash != null) {
+                val initiatorId = if (localIsInitiator) localUserId else remoteUserId
+                val transcript = sha256Hex(
+                    "ZETZITO_WEBRTC_DTLS_BINDING_V1|$session|$initiatorId|$offerHash|$answerHash"
+                )
+                sdpTranscriptHash = transcript
+                authenticationStarted = true
+                Pair(dispatcher, transcript)
+            } else null
+        }
+        if (startAuthentication != null) {
+            scope.launch {
+                try {
+                    val session = checkNotNull(startAuthentication.first?.sessionId)
+                    val challenge = authenticator.createChallenge(session, startAuthentication.second)
+                    startAuthentication.first?.sendPeerAuthChallenge(challenge)
+                } catch (error: Exception) {
+                    listener.onError(error.message ?: "Could not authenticate the negotiated WebRTC connection")
+                    close()
+                }
+            }
+        }
     }
+
+    private fun sha256Hex(value: String): String =
+        MessageDigest.getInstance("SHA-256").digest(value.toByteArray(Charsets.UTF_8))
+            .joinToString("") { "%02x".format(it.toInt() and 0xff) }
 
     private fun updateAuthenticationState() {
         if (!authenticated && localChallengeVerified && remoteChallengeAnswered) {
