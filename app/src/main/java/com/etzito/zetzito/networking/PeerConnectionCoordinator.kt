@@ -31,6 +31,7 @@ class PeerConnectionCoordinator(
         fun onConnectionRejected()
         fun onPeerAuthenticated()
         fun onPeerConnectionStateChanged(state: PeerConnection.PeerConnectionState)
+        fun onDataChannelStateChanged(state: org.webrtc.DataChannel.State) = Unit
         fun onMessageReceived(message: String)
         fun onPeerDisconnected()
         fun onError(message: String)
@@ -115,12 +116,22 @@ class PeerConnectionCoordinator(
         if (!closed.compareAndSet(false, true)) return
         authenticated = false
         synchronized(receivedMessageIds) { receivedMessageIds.clear() }
-        dispatcher?.close()
+        val activeDispatcher = dispatcher
+        val activePeer = peer
         dispatcher = null
-        peer?.close()
         peer = null
-        signalingClient.close()
-        listener.onClosed()
+        if (activeDispatcher != null) {
+            scope.launch {
+                runCatching { activeDispatcher.disconnect() }
+                activePeer?.close()
+                signalingClient.close()
+                listener.onClosed()
+            }
+        } else {
+            activePeer?.close()
+            signalingClient.close()
+            listener.onClosed()
+        }
     }
 
     private suspend fun initializeTransport() {
@@ -177,6 +188,10 @@ class PeerConnectionCoordinator(
 
         override fun onConnectionStateChanged(state: PeerConnection.PeerConnectionState) {
             listener.onPeerConnectionStateChanged(state)
+        }
+
+        override fun onDataChannelStateChanged(state: org.webrtc.DataChannel.State) {
+            listener.onDataChannelStateChanged(state)
         }
 
         override fun onMessageReceived(message: String) {
