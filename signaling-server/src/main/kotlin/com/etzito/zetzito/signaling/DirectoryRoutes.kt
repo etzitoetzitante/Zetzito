@@ -419,6 +419,7 @@ fun Route.directoryRoutes() {
                 if (type == "BAN" || type == "SUSPENSION") directoryProfiles.remove(target)
                 persistDirectoryState()
             }
+            if (type == "BAN" || type == "SUSPENSION") disconnectSanctionedPeer(target)
             call.respondText(sanction.toString(), contentType = io.ktor.http.ContentType.Application.Json)
         }
 
