@@ -180,12 +180,17 @@ class PeerChatSessionController(
         authenticated = false
         val active = dispatcher
         if (active != null) {
-            scope.launch { runCatching { active.disconnect() } }
+            scope.launch {
+                runCatching { active.disconnect() }
+                signalingClient.close()
+            }
         } else {
             peer.close()
-            scope.launch { runCatching { connection?.close() } }
+            scope.launch {
+                runCatching { connection?.close() }
+                signalingClient.close()
+            }
         }
-        signalingClient.close()
         listener.onStatus("Conexión cerrada")
     }
 
