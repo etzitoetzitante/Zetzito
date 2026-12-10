@@ -315,7 +315,8 @@ class PeerConnectionCoordinator(
 
         /** Public STUN bootstrap; production deployments should also provide authenticated TURN. */
         fun defaultIceServers(): List<PeerConnection.IceServer> = listOf(
-            PeerConnection.IceServer.builder("stun:stun.l.google.com:19302").createIceServer()
+            PeerConnection.IceServer.builder("stun:stun.l.google.com:19302").createIceServer(),
+            PeerConnection.IceServer.builder("stun:stun.cloudflare.com:3478").createIceServer()
         )
     }
 }
