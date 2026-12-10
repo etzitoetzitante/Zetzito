@@ -260,6 +260,18 @@ private fun JsonObject.string(name: String): String? = this[name]?.jsonPrimitive
  * Existing direct WebRTC data channels cannot be remotely closed by this server;
  * clients must also close locally when their block list changes.
  */
+internal suspend fun disconnectSanctionedPeer(userId: String) {
+    val peer = peers.remove(userId)
+    rooms.entries.removeIf { (_, room) ->
+        room.initiatorId == userId || room.recipientId == userId
+    }
+    if (peer != null) {
+        runCatching {
+            peer.socket.close(CloseReason(CloseReason.Codes.VIOLATED_POLICY, "Account restricted by moderation"))
+        }
+    }
+}
+
 internal fun revokeBlockedSessions(firstUserId: String, secondUserId: String) {
     rooms.entries.removeIf { (_, room) ->
         (room.initiatorId == firstUserId && room.recipientId == secondUserId) ||
