@@ -206,6 +206,39 @@ class GlobalDirectoryClient(
         signedRequest(HttpMethod.Delete, "/v1/directory/admin/staff/$userId", "")
     }
 
+    suspend fun fetchActiveSanctions(): List<JSONObject> {
+        val array = JSONArray(signedRequest(HttpMethod.Get, "/v1/directory/admin/sanctions", ""))
+        return buildList {
+            for (index in 0 until array.length()) array.optJSONObject(index)?.let { add(it) }
+        }
+    }
+
+    suspend fun applySanction(
+        userId: String,
+        type: String,
+        reason: String,
+        durationHours: Int = 0,
+        reportId: String? = null
+    ) {
+        require(userId.matches(Regex("^[a-f0-9]{64}$")))
+        val normalized = type.uppercase()
+        require(normalized in setOf("WARNING", "SUSPENSION", "BAN"))
+        require(reason.isNotBlank() && reason.length <= 500)
+        require(if (normalized == "SUSPENSION") durationHours in 1..720 else durationHours == 0)
+        val body = JSONObject()
+            .put("type", normalized)
+            .put("reason", reason.trim())
+            .put("durationHours", durationHours)
+            .apply { reportId?.let { put("reportId", it) } }
+            .toString()
+        signedRequest(HttpMethod.Post, "/v1/directory/admin/sanctions/$userId", body)
+    }
+
+    suspend fun liftSanction(userId: String) {
+        require(userId.matches(Regex("^[a-f0-9]{64}$")))
+        signedRequest(HttpMethod.Delete, "/v1/directory/admin/sanctions/$userId", "")
+    }
+
     override suspend fun publishActivity(userId: String, lastActiveAtEpochMillis: Long) {
         val identity = identityManager.getOrCreateIdentity()
         require(userId == identity.userId) { "Cannot publish activity for another device" }
