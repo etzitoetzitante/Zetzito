@@ -182,6 +182,7 @@ class PeerConnectionCoordinator(
                         SessionDescription.Type.ANSWER -> dispatcher?.sendAnswer(sdp)
                         else -> listener.onError("Unsupported local SDP type")
                     }
+                    startMutualAuthenticationIfReady()
                 } catch (error: Exception) {
                     listener.onError(error.message ?: "Could not send local SDP")
                 }
@@ -272,6 +273,7 @@ class PeerConnectionCoordinator(
                 else -> return
             }
             recordSdpDescription(descriptionType, sdp, isLocal = false)
+            startMutualAuthenticationIfReady()
         }
 
         override fun onPeerAuthMessage(type: SignalingMessageType, payload: JSONObject) {
@@ -322,7 +324,7 @@ class PeerConnectionCoordinator(
         isLocal: Boolean
     ) {
         val hash = sha256Hex(sdp)
-        val startAuthentication = synchronized(this) {
+        synchronized(this) {
             when (type) {
                 SessionDescription.Type.OFFER -> {
                     if (isLocal) localOfferHash = hash else remoteOfferHash = hash
@@ -335,26 +337,33 @@ class PeerConnectionCoordinator(
             val offerHash = if (localIsInitiator) localOfferHash else remoteOfferHash
             val answerHash = if (localIsInitiator) remoteAnswerHash else localAnswerHash
             val session = dispatcher?.sessionId
-            if (!authenticationStarted && session != null && offerHash != null && answerHash != null) {
-                val initiatorId = if (localIsInitiator) localUserId else remoteUserId
-                val transcript = sha256Hex(
-                    "ZETZITO_WEBRTC_DTLS_BINDING_V1|$session|$initiatorId|$offerHash|$answerHash"
+            if (session != null && offerHash != null && answerHash != null) {
+                sdpTranscriptHash = sha256Hex(
+                    "ZETZITO_WEBRTC_DTLS_BINDING_V1|$session|${if (localIsInitiator) localUserId else remoteUserId}|$offerHash|$answerHash"
                 )
-                sdpTranscriptHash = transcript
-                authenticationStarted = true
-                Pair(dispatcher, transcript)
-            } else null
+            }
         }
-        if (startAuthentication != null) {
-            scope.launch {
-                try {
-                    val session = checkNotNull(startAuthentication.first?.sessionId)
-                    val challenge = authenticator.createChallenge(session, startAuthentication.second)
-                    startAuthentication.first?.sendPeerAuthChallenge(challenge)
-                } catch (error: Exception) {
-                    listener.onError(error.message ?: "Could not authenticate the negotiated WebRTC connection")
-                    close()
-                }
+    }
+
+    /** Start signed peer authentication only after the local SDP has been relayed. */
+    private fun startMutualAuthenticationIfReady() {
+        val start = synchronized(this) {
+            val transcript = sdpTranscriptHash
+            val activeDispatcher = dispatcher
+            if (!authenticationStarted && transcript != null && activeDispatcher?.sessionId != null) {
+                authenticationStarted = true
+                Pair(activeDispatcher, transcript)
+            } else null
+        } ?: return
+
+        scope.launch {
+            try {
+                val session = checkNotNull(start.first.sessionId)
+                val challenge = authenticator.createChallenge(session, start.second)
+                start.first.sendPeerAuthChallenge(challenge)
+            } catch (error: Exception) {
+                listener.onError(error.message ?: "Could not authenticate the negotiated WebRTC connection")
+                close()
             }
         }
     }
