@@ -116,7 +116,7 @@ The Android app now declares:
 - Ktor Client with the OkHttp engine and WebSockets for a future secure signaling connection.
 - The native Android WebRTC SDK (io.github.webrtc-sdk:android) for peer connections and data channels.
 
-The Ktor and WebRTC client foundations and a peer-session coordinator now exist. No production signaling URL or STUN/TURN credentials are configured yet. The global directory exists as an undeployed in-memory prototype; no production endpoint is configured. The app must not show remote users as reachable until a live session lease confirms it.
+The Ktor and WebRTC client foundations, peer-session coordinator, and a first Compose chat connection flow now exist. The chat UI derives a WSS signaling endpoint from the configured HTTPS directory base URL. It currently uses a public STUN bootstrap only; no TURN server or credentials are configured. The global directory and signaling service remain undeployed; no production endpoint is configured. The app must not show remote users as reachable until a live session lease confirms it.
 
 ### Planned remote handshake
 
@@ -175,20 +175,20 @@ This class intentionally does not request camera or microphone permissions and d
 4. The peer manager queues remote ICE candidates that arrive before the remote SDP has been set.
 5. Persist received chat messages locally and enforce blocking, consent, rate limits, and message-size policy at the application layer.
 
-The peer manager is now wired to the signaling dispatcher and peer-authentication flow through `PeerConnectionCoordinator`, but is not yet connected to the Compose chat UI or local message persistence. It has not yet been compiled in CodeAssist or tested between physical devices. A successful DataChannel connection is not proof of the remote human's identity; the application-level peer challenge is mandatory.
+The peer manager is wired to the signaling dispatcher and peer-authentication flow through `PeerConnectionCoordinator`, and the Compose Chats screen now calls that coordinator. The UI lets each device share its device ID and public key, then either wait for an incoming request or initiate one. A request must be explicitly accepted. Text messages are persisted through the existing encrypted local chat store. The flow still needs an Android build and physical-device testing. A successful DataChannel connection is not proof of the remote human's identity; the application-level peer challenge is mandatory.
 
 ### Peer identity authentication primitive
 
 `networking/PeerIdentityAuthenticator.kt` now creates fresh 256-bit challenges bound to the signaling session and both device IDs. The responding device signs the canonical challenge fields with its Android Keystore key. The verifier checks the response against the public key and device ID obtained from the trusted discovery record, and consumes the pending challenge after successful verification. Each side must initiate and verify its own challenge for mutual authentication.
 
-The helper is wired into `PeerConnectionCoordinator`, which requires mutual verification before allowing chat sends or delivering received text to its listener. The coordinator is not yet connected to the Compose chat UI and has not been compiled or exercised between two physical devices.
+The helper is wired into `PeerConnectionCoordinator`, which requires mutual verification before allowing chat sends or delivering received text to its listener. The Compose Chats screen now exposes this connection flow, but it still needs a successful Android build and two-device end-to-end testing.
 
 
 ### Coordinated peer sessions
 
 `networking/PeerConnectionCoordinator.kt` now provides the application-level orchestration for one known remote device. It connects through the authenticated WSS client, starts the signaling dispatcher, handles outgoing requests or incoming requests, accepts/rejects incoming requests, relays local SDP and ICE callbacks, and performs mutual peer-key challenge/response. Its `sendMessage` method refuses to send until both devices have verified the expected public key from discovery.
 
-This is a foundation API, not yet connected to Compose chat UI or a real global discovery directory. The caller must obtain the remote device ID and public key from a trusted discovery source, supply valid STUN/TURN servers and a deployed WSS endpoint, request user consent, and persist messages locally. The coordinator has not yet been compiled or tested on two devices.
+The Compose Chats screen now connects to this coordinator. For the first manual connection flow, users exchange the device ID and URL-safe public key out of band; the coordinator checks that the public-key fingerprint matches the supplied device ID and performs mutual signed challenges. The UI derives WSS from the configured HTTPS base URL and currently supplies a public STUN server. TURN is still required for reliable connections on restrictive NATs and is not configured. The coordinator and UI still need a successful build and two-device end-to-end testing.
 
 ### Encrypted local conversation history
 
@@ -197,7 +197,7 @@ This is a foundation API, not yet connected to Compose chat UI or a real global 
 
 ### Peer-to-peer chat envelope
 
-`networking/ChatMessageProtocol.kt` defines a versioned JSON envelope for direct DataChannel text messages. Each message carries a random message ID, session ID, sender and recipient device IDs, timestamp, and bounded text body. The coordinator validates the expected session and participants, rejects stale/future messages, and suppresses recently seen message IDs. Message bodies remain on the WebRTC channel and are not routed through the signaling server. The coordinator's listener must still save received messages to `EncryptedLocalChatStore` (or an equivalent local repository); that persistence callback is not yet wired into the UI.
+`networking/ChatMessageProtocol.kt` defines a versioned JSON envelope for direct DataChannel text messages. Each message carries a random message ID, session ID, sender and recipient device IDs, timestamp, and bounded text body. The coordinator validates the expected session and participants, rejects stale/future messages, and suppresses recently seen message IDs. Message bodies remain on the WebRTC channel and are not routed through the signaling server. The coordinator's listener is now wired to the Compose Chats screen, which stores sent and received message history in `EncryptedLocalChatStore`. The DataChannel carries bounded text envelopes only; media and album transfer are not implemented by this flow.
 
 
 ## Global directory API foundation
