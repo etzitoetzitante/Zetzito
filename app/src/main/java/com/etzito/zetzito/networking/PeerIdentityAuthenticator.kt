@@ -40,19 +40,21 @@ class PeerIdentityAuthenticator(
         val sessionId: String,
         val nonce: String,
         val issuedAt: Long,
-        val expiresAt: Long
+        val expiresAt: Long,
+        val transcriptHash: String
     )
 
     /** Create a fresh challenge to authenticate the remote device. */
     @Synchronized
-    fun createChallenge(sessionId: String): JSONObject {
+    fun createChallenge(sessionId: String, transcriptHash: String): JSONObject {
         require(sessionId.isNotBlank() && sessionId.length <= 128)
+        require(transcriptHash.matches(Regex("^[a-f0-9]{64}$")))
         val identity = localIdentity
         val nonceBytes = ByteArray(NONCE_BYTES).also(secureRandom::nextBytes)
         val nonce = Base64.encodeToString(nonceBytes, Base64.URL_SAFE or Base64.NO_WRAP or Base64.NO_PADDING)
         val now = System.currentTimeMillis()
         val expiresAt = now + CHALLENGE_LIFETIME_MILLIS
-        pendingChallenges[sessionId] = PendingChallenge(sessionId, nonce, now, expiresAt)
+        pendingChallenges[sessionId] = PendingChallenge(sessionId, nonce, now, expiresAt, transcriptHash)
         return JSONObject()
             .put("sessionId", sessionId)
             .put("challengerId", identity.userId)
@@ -60,23 +62,26 @@ class PeerIdentityAuthenticator(
             .put("nonce", nonce)
             .put("issuedAt", now)
             .put("expiresAt", expiresAt)
+            .put("transcriptHash", transcriptHash)
     }
 
     /** Sign a valid challenge received from the expected remote device. */
     @Synchronized
-    fun createResponse(sessionId: String, challenge: JSONObject): JSONObject {
+    fun createResponse(sessionId: String, challenge: JSONObject, expectedTranscriptHash: String): JSONObject {
         val local = localIdentity
         val challengerId = challenge.getString("challengerId")
         val responderId = challenge.getString("responderId")
         val nonce = challenge.getString("nonce")
         val issuedAt = challenge.getLong("issuedAt")
         val expiresAt = challenge.getLong("expiresAt")
-        validateChallenge(sessionId, challengerId, responderId, nonce, issuedAt, expiresAt)
+        val transcriptHash = challenge.getString("transcriptHash")
+        validateChallenge(sessionId, challengerId, responderId, nonce, issuedAt, expiresAt, transcriptHash)
+        require(transcriptHash == expectedTranscriptHash) { "Peer challenge is not bound to this WebRTC negotiation" }
         require(challengerId == expectedRemoteUserId) { "Unexpected peer challenge sender" }
         require(responderId == local.userId) { "Peer challenge targets another device" }
         require(consumedRemoteNonces.add(nonce)) { "Peer challenge has already been used" }
         trimConsumedNonces()
-        val signedBytes = canonicalBytes(sessionId, challengerId, responderId, nonce, issuedAt, expiresAt)
+        val signedBytes = canonicalBytes(sessionId, challengerId, responderId, nonce, issuedAt, expiresAt, transcriptHash)
         val signature = identityManager.sign(signedBytes)
         return JSONObject()
             .put("sessionId", sessionId)
@@ -85,13 +90,14 @@ class PeerIdentityAuthenticator(
             .put("nonce", nonce)
             .put("issuedAt", issuedAt)
             .put("expiresAt", expiresAt)
+            .put("transcriptHash", transcriptHash)
             .put("userId", local.userId)
             .put("signature", signature)
     }
 
     /** Verify the response to this device's outstanding challenge. */
     @Synchronized
-    fun verifyResponse(sessionId: String, response: JSONObject): Boolean {
+    fun verifyResponse(sessionId: String, response: JSONObject, expectedTranscriptHash: String): Boolean {
         val pending = pendingChallenges[sessionId] ?: return false
         return try {
             val challengerId = response.getString("challengerId")
@@ -99,6 +105,7 @@ class PeerIdentityAuthenticator(
             val nonce = response.getString("nonce")
             val issuedAt = response.getLong("issuedAt")
             val expiresAt = response.getLong("expiresAt")
+            val transcriptHash = response.getString("transcriptHash")
             val userId = response.getString("userId")
             val signature = response.getString("signature")
             if (response.getString("sessionId") != sessionId ||
@@ -106,12 +113,13 @@ class PeerIdentityAuthenticator(
                 responderId != expectedRemoteUserId ||
                 userId != expectedRemoteUserId ||
                 nonce != pending.nonce || issuedAt != pending.issuedAt ||
-                expiresAt != pending.expiresAt || expiresAt <= System.currentTimeMillis()) {
+                expiresAt != pending.expiresAt || transcriptHash != pending.transcriptHash ||
+                transcriptHash != expectedTranscriptHash || expiresAt <= System.currentTimeMillis()) {
                 return false
             }
             val valid = DeviceIdentityManager.verify(
                 expectedRemotePublicKeyBase64,
-                canonicalBytes(sessionId, challengerId, responderId, nonce, issuedAt, expiresAt),
+                canonicalBytes(sessionId, challengerId, responderId, nonce, issuedAt, expiresAt, transcriptHash),
                 signature
             )
             if (valid) pendingChallenges.remove(sessionId)
@@ -132,7 +140,8 @@ class PeerIdentityAuthenticator(
         responderId: String,
         nonce: String,
         issuedAt: Long,
-        expiresAt: Long
+        expiresAt: Long,
+        transcriptHash: String
     ) {
         val now = System.currentTimeMillis()
         require(sessionId.isNotBlank() && sessionId.length <= 128)
@@ -141,6 +150,7 @@ class PeerIdentityAuthenticator(
         require(nonce.length in 32..128)
         require(issuedAt <= now + CLOCK_SKEW_MILLIS && expiresAt > now)
         require(expiresAt > issuedAt && expiresAt - issuedAt <= CHALLENGE_LIFETIME_MILLIS)
+        require(transcriptHash.matches(Regex("^[a-f0-9]{64}$")))
     }
 
     private fun trimConsumedNonces() {
@@ -159,9 +169,10 @@ class PeerIdentityAuthenticator(
         responderId: String,
         nonce: String,
         issuedAt: Long,
-        expiresAt: Long
+        expiresAt: Long,
+        transcriptHash: String
     ): ByteArray =
-        "$SIGNATURE_DOMAIN|$sessionId|$challengerId|$responderId|$nonce|$issuedAt|$expiresAt"
+        "$SIGNATURE_DOMAIN|$sessionId|$challengerId|$responderId|$nonce|$issuedAt|$expiresAt|$transcriptHash"
             .toByteArray(Charsets.UTF_8)
 
     companion object {
