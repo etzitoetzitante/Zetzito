@@ -181,7 +181,7 @@ The peer manager is wired to the signaling dispatcher and peer-authentication fl
 
 `networking/PeerIdentityAuthenticator.kt` now creates fresh 256-bit challenges bound to the signaling session and both device IDs. The responding device signs the canonical challenge fields with its Android Keystore key. The verifier checks the response against the public key and device ID obtained from the trusted discovery record, and consumes the pending challenge after successful verification. Each side must initiate and verify its own challenge for mutual authentication.
 
-The helper is wired into `PeerConnectionCoordinator`, which requires mutual verification before allowing chat sends or delivering received text to its listener. The Compose Chats screen now exposes this connection flow, but it still needs a successful Android build and two-device end-to-end testing.
+The helper is wired into `PeerConnectionCoordinator`, which requires mutual verification before allowing chat sends or delivering received text to its listener. The coordinator also hashes the exact SDP offer and answer and includes that transcript hash in each signed peer challenge. This binds the identity proof to the negotiated WebRTC DTLS fingerprints, so a signaling relay that tampers with the SDP causes authentication to fail. The Compose Chats screen exposes this connection flow, but it still needs two-device end-to-end testing.
 
 
 ### Coordinated peer sessions
