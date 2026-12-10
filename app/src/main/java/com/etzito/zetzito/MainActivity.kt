@@ -54,7 +54,7 @@ import com.etzito.zetzito.discovery.NsdLocalDiscoveryDataSource
 import com.etzito.zetzito.discovery.GlobalDirectoryClient
 import com.etzito.zetzito.discovery.PublicDiscoveryProfile
 import com.etzito.zetzito.discovery.PresenceState
-import com.etzito.zetzito.networking.PeerChatSessionController
+import com.etzito.zetzito.networking.PeerConnectionCoordinator
 import org.webrtc.DataChannel
 import org.webrtc.PeerConnection
 import kotlinx.coroutines.launch
@@ -960,12 +960,14 @@ private fun ChatsScreen(context: Context, blockedPeople: Set<String>, directoryS
     var showNewChat by remember { mutableStateOf(false) }
     var draft by remember { mutableStateOf("") }
     var remoteDeviceId by remember { mutableStateOf("") }
+    var remotePublicKey by remember { mutableStateOf("") }
     var myDeviceId by remember { mutableStateOf("") }
-    var peerStatus by remember { mutableStateOf("Configura el servidor y el ID del otro dispositivo.") }
+    var myPublicKey by remember { mutableStateOf("") }
+    var peerStatus by remember { mutableStateOf("Configura el servidor y los datos del otro dispositivo.") }
     var peerAuthenticated by remember { mutableStateOf(false) }
     var dataChannelOpen by remember { mutableStateOf(false) }
     var pendingIncoming by remember { mutableStateOf(false) }
-    var peerController by remember { mutableStateOf<PeerChatSessionController?>(null) }
+    var peerCoordinator by remember { mutableStateOf<PeerConnectionCoordinator?>(null) }
     val scope = rememberCoroutineScope()
     val currentChat = chats.firstOrNull { it.person == selectedPerson }
     val signalingUrl = remember(directoryServerUrl) {
@@ -981,11 +983,90 @@ private fun ChatsScreen(context: Context, blockedPeople: Set<String>, directoryS
     }
 
     LaunchedEffect(Unit) {
-        myDeviceId = runCatching { DeviceIdentityManager().getOrCreateIdentity().userId }.getOrDefault("")
+        runCatching { DeviceIdentityManager().getOrCreateIdentity() }.onSuccess {
+            myDeviceId = it.userId
+            myPublicKey = it.publicKeyBase64
+        }
     }
 
-    DisposableEffect(peerController) {
-        onDispose { peerController?.close() }
+    DisposableEffect(peerCoordinator) {
+        onDispose { peerCoordinator?.close() }
+    }
+
+    fun startPeerSession(outgoing: Boolean) {
+        val target = remoteDeviceId.trim()
+        val targetKey = remotePublicKey.trim()
+        val coordinator = runCatching {
+            PeerConnectionCoordinator(
+                context = context,
+                serverUrl = signalingUrl,
+                remoteUserId = target,
+                remotePublicKeyBase64 = targetKey,
+                iceServers = PeerConnectionCoordinator.defaultIceServers(),
+                scope = scope,
+                listener = object : PeerConnectionCoordinator.Listener {
+                    override fun onIncomingConnectionRequest(sessionId: String) {
+                        scope.launch { pendingIncoming = true; peerStatus = "Solicitud entrante recibida." }
+                    }
+                    override fun onConnectionAccepted() {
+                        scope.launch { peerStatus = "Solicitud aceptada; negociando conexión segura…" }
+                    }
+                    override fun onConnectionRejected() {
+                        scope.launch { peerStatus = "La otra persona rechazó la conexión." }
+                    }
+                    override fun onPeerAuthenticated() {
+                        scope.launch {
+                            peerAuthenticated = true
+                            if (chats.none { it.person == target }) persist(chats + LocalConversation(target, emptyList()))
+                            selectedPerson = target
+                            peerStatus = "Dispositivo verificado; conexión P2P autenticada."
+                        }
+                    }
+                    override fun onPeerConnectionStateChanged(state: PeerConnection.PeerConnectionState) {
+                        scope.launch { peerStatus = "WebRTC: ${state.name.lowercase()}" }
+                    }
+                    override fun onDataChannelStateChanged(state: DataChannel.State) {
+                        scope.launch { dataChannelOpen = state == DataChannel.State.OPEN }
+                    }
+                    override fun onMessageReceived(message: String) {
+                        scope.launch {
+                            val existing = chats.firstOrNull { it.person == target } ?: LocalConversation(target, emptyList())
+                            persist(chats.filterNot { it.person == target } + existing.copy(
+                                messages = existing.messages + LocalChatMessage(message, false, System.currentTimeMillis())
+                            ))
+                            selectedPerson = target
+                        }
+                    }
+                    override fun onPeerDisconnected() {
+                        scope.launch { peerAuthenticated = false; dataChannelOpen = false; peerStatus = "La otra persona se desconectó." }
+                    }
+                    override fun onError(message: String) {
+                        scope.launch { peerStatus = "Error: $message" }
+                    }
+                    override fun onClosed() {
+                        scope.launch { peerAuthenticated = false; dataChannelOpen = false }
+                    }
+                }
+            )
+        }.getOrElse {
+            peerStatus = "Datos del dispositivo inválidos: ${it.message ?: "revisa el ID y la clave pública"}"
+            return
+        }
+        peerCoordinator?.close()
+        peerCoordinator = coordinator
+        peerAuthenticated = false
+        dataChannelOpen = false
+        pendingIncoming = false
+        scope.launch {
+            runCatching {
+                if (outgoing) coordinator.startOutgoing() else coordinator.startListening()
+            }.onFailure {
+                peerStatus = "No se pudo abrir la conexión: ${it.message ?: "error desconocido"}"
+                coordinator.close()
+            }.onSuccess {
+                peerStatus = if (outgoing) "Solicitud enviada. Esperando aceptación…" else "Listo. Esperando una solicitud entrante…"
+            }
+        }
     }
 
     if (selectedPerson == null) {
@@ -996,15 +1077,13 @@ private fun ChatsScreen(context: Context, blockedPeople: Set<String>, directoryS
                 Button(onClick = { showNewChat = true }, colors = ButtonDefaults.buttonColors(containerColor = Violet)) { Text("Nuevo chat") }
             }
             Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = Panel), shape = RoundedCornerShape(16.dp)) {
-                Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
+                Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text("Conexión entre dispositivos", fontWeight = FontWeight.Bold, fontSize = 17.sp)
-                    Text("Comparte tu ID con la otra persona. Ambos teléfonos deben tener configurado el mismo servidor y estar conectados.", color = Muted, fontSize = 12.sp)
+                    Text("Comparte tu ID y clave pública. En un teléfono pulsa «Esperar conexión» y en el otro «Conectar ahora». Ambos deben usar el mismo servidor.", color = Muted, fontSize = 12.sp)
                     Text("Tu ID de dispositivo", color = Violet, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-                    if (myDeviceId.isNotBlank()) {
-                        SelectionContainer { Text(myDeviceId, fontSize = 10.sp) }
-                    } else {
-                        Text("Generando identidad segura…", color = Muted, fontSize = 12.sp)
-                    }
+                    SelectionContainer { Text(if (myDeviceId.isBlank()) "Generando…" else myDeviceId, fontSize = 10.sp) }
+                    Text("Tu clave pública", color = Violet, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                    SelectionContainer { Text(if (myPublicKey.isBlank()) "Generando…" else myPublicKey, fontSize = 10.sp) }
                     OutlinedTextField(
                         value = remoteDeviceId,
                         onValueChange = { remoteDeviceId = it.trim().lowercase().take(64) },
@@ -1012,94 +1091,48 @@ private fun ChatsScreen(context: Context, blockedPeople: Set<String>, directoryS
                         label = { Text("ID del otro dispositivo (64 caracteres)") },
                         singleLine = true
                     )
+                    OutlinedTextField(
+                        value = remotePublicKey,
+                        onValueChange = { remotePublicKey = it.trim().take(4096) },
+                        modifier = Modifier.fillMaxWidth(),
+                        label = { Text("Clave pública del otro dispositivo") },
+                        singleLine = true
+                    )
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Button(
-                            onClick = {
-                                val target = remoteDeviceId.trim()
-                                if (peerController != null) peerController?.close()
-                                peerAuthenticated = false
-                                dataChannelOpen = false
-                                val controller = PeerChatSessionController(
-                                    context = context,
-                                    signalingUrl = signalingUrl,
-                                    remoteUserId = target,
-                                    scope = scope,
-                                    listener = object : PeerChatSessionController.Listener {
-                                        override fun onStatus(message: String) {
-                                            scope.launch { peerStatus = message }
-                                        }
-                                        override fun onIncomingRequest() {
-                                            scope.launch { pendingIncoming = true }
-                                        }
-                                        override fun onConnectionState(state: PeerConnection.PeerConnectionState) {
-                                            scope.launch { peerStatus = "WebRTC: ${state.name.lowercase()}" }
-                                        }
-                                        override fun onDataChannelState(state: DataChannel.State) {
-                                            scope.launch { dataChannelOpen = state == DataChannel.State.OPEN }
-                                        }
-                                        override fun onAuthenticated() {
-                                            scope.launch {
-                                                peerAuthenticated = true
-                                                if (chats.none { it.person == target }) {
-                                                    persist(chats + LocalConversation(target, emptyList()))
-                                                }
-                                                selectedPerson = target
-                                            }
-                                        }
-                                        override fun onMessage(message: String) {
-                                            scope.launch {
-                                                val existing = chats.firstOrNull { it.person == target }
-                                                    ?: LocalConversation(target, emptyList())
-                                                persist(chats.filterNot { it.person == target } + existing.copy(
-                                                    messages = existing.messages + LocalChatMessage(message, false, System.currentTimeMillis())
-                                                ))
-                                                selectedPerson = target
-                                            }
-                                        }
-                                        override fun onError(message: String) {
-                                            scope.launch { peerStatus = "Error: $message" }
-                                        }
-                                    }
-                                )
-                                peerController = controller
-                                scope.launch {
-                                    runCatching { controller.prepare() }
-                                        .onFailure { peerStatus = "No se pudo conectar: ${it.message ?: "error desconocido"}"; controller.close() }
-                                }
-                            },
-                            enabled = signalingUrl.isNotBlank() &&
+                        OutlinedButton(
+                            onClick = { startPeerSession(outgoing = false) },
+                            enabled = signalingUrl.isNotBlank() && myDeviceId.isNotBlank() &&
                                 remoteDeviceId.matches(Regex("^[a-f0-9]{64}$")) &&
-                                remoteDeviceId != myDeviceId &&
+                                remotePublicKey.isNotBlank() && remoteDeviceId != myDeviceId &&
+                                remoteDeviceId !in blockedPeople,
+                            modifier = Modifier.weight(1f)
+                        ) { Text("Esperar conexión") }
+                        Button(
+                            onClick = { startPeerSession(outgoing = true) },
+                            enabled = signalingUrl.isNotBlank() && myDeviceId.isNotBlank() &&
+                                remoteDeviceId.matches(Regex("^[a-f0-9]{64}$")) &&
+                                remotePublicKey.isNotBlank() && remoteDeviceId != myDeviceId &&
                                 remoteDeviceId !in blockedPeople,
                             modifier = Modifier.weight(1f),
                             colors = ButtonDefaults.buttonColors(containerColor = Violet)
-                        ) { Text("Preparar") }
-                        OutlinedButton(
-                            onClick = {
-                                scope.launch {
-                                    runCatching { peerController?.requestConnection() ?: error("Primero prepara la conexión") }
-                                        .onFailure { peerStatus = it.message ?: "No se pudo enviar la solicitud" }
-                                }
-                            },
-                            enabled = peerController != null && !peerAuthenticated,
-                            modifier = Modifier.weight(1f)
-                        ) { Text("Enviar solicitud") }
+                        ) { Text("Conectar ahora") }
                     }
                     Text(peerStatus, color = if (peerAuthenticated) Violet else Muted, fontSize = 12.sp)
                     if (peerAuthenticated) {
-                        Text(if (dataChannelOpen) "Canal P2P abierto y dispositivo verificado" else "Dispositivo verificado; abriendo canal P2P…",
+                        Text(if (dataChannelOpen) "Canal P2P abierto y ambos dispositivos autenticados." else "Identidad verificada; abriendo canal de datos…",
                             color = if (dataChannelOpen) Violet else Muted, fontSize = 12.sp)
                     }
                     if (directoryServerUrl.isBlank()) {
                         Text("Primero configura la URL HTTPS del directorio en Perfil → Preferencias.", color = Pink, fontSize = 12.sp)
                     }
+                    Text("La conexión directa puede fallar en algunas redes sin TURN. El servidor de señalización no guarda los mensajes.", color = Muted, fontSize = 11.sp)
                 }
             }
             Spacer(Modifier.height(12.dp))
             Text(stringResource(R.string.chats_local_notice), color = Muted, fontSize = 12.sp)
             if (chats.isEmpty()) {
                 Spacer(Modifier.weight(1f))
-                EmptyState("Todavía no hay conversaciones", "Prepara una conexión con otro dispositivo o inicia un chat de demostración.", "▤")
+                EmptyState("Todavía no hay conversaciones", "Espera una conexión, conecta otro dispositivo o inicia un chat de demostración.", "▤")
                 Spacer(Modifier.weight(1f))
             } else {
                 LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp), contentPadding = PaddingValues(vertical = 16.dp)) {
@@ -1149,7 +1182,7 @@ private fun ChatsScreen(context: Context, blockedPeople: Set<String>, directoryS
                     TextButton(onClick = {
                         pendingIncoming = false
                         scope.launch {
-                            runCatching { peerController?.acceptIncoming() }
+                            runCatching { peerCoordinator?.acceptIncoming() }
                                 .onFailure { peerStatus = it.message ?: "No se pudo aceptar la solicitud" }
                         }
                     }) { Text("Aceptar") }
@@ -1157,7 +1190,7 @@ private fun ChatsScreen(context: Context, blockedPeople: Set<String>, directoryS
                 dismissButton = {
                     TextButton(onClick = {
                         pendingIncoming = false
-                        scope.launch { runCatching { peerController?.rejectIncoming() } }
+                        scope.launch { runCatching { peerCoordinator?.rejectIncoming() } }
                     }) { Text("Rechazar") }
                 },
                 containerColor = Panel
@@ -1169,12 +1202,20 @@ private fun ChatsScreen(context: Context, blockedPeople: Set<String>, directoryS
                 TextButton(onClick = { selectedPerson = null; draft = "" }) { Text("‹ Volver") }
                 Spacer(Modifier.width(8.dp))
                 Text(if (selectedPerson?.length == 64) "Dispositivo ${selectedPerson?.take(8)}…" else selectedPerson ?: "",
-                    fontWeight = FontWeight.Bold, fontSize = 18.sp)
+                    fontWeight = FontWeight.Bold, fontSize = 18.sp, modifier = Modifier.weight(1f))
+                if (selectedPerson?.matches(Regex("^[a-f0-9]{64}$")) == true) {
+                    TextButton(onClick = {
+                        scope.launch { runCatching { peerCoordinator?.disconnect() } }
+                        peerCoordinator = null
+                        peerAuthenticated = false
+                        dataChannelOpen = false
+                        peerStatus = "Conexión cerrada."
+                    }) { Text("Desconectar") }
+                }
             }
             Text(
                 if (selectedPerson?.matches(Regex("^[a-f0-9]{64}$")) == true)
-                    if (peerAuthenticated && dataChannelOpen) "Conexión P2P verificada · historial cifrado local"
-                    else peerStatus
+                    if (peerAuthenticated && dataChannelOpen) "Conexión P2P verificada · historial cifrado local" else peerStatus
                 else "Chat de demostración · historial cifrado y guardado solo en este dispositivo",
                 color = Muted, fontSize = 10.sp, modifier = Modifier.fillMaxWidth().padding(10.dp)
             )
@@ -1198,7 +1239,7 @@ private fun ChatsScreen(context: Context, blockedPeople: Set<String>, directoryS
                     val target = selectedPerson
                     if (body.isNotEmpty() && body.length <= 8192 && target != null && target !in blockedPeople) {
                         val isRemoteDevice = target.matches(Regex("^[a-f0-9]{64}$"))
-                        val sent = if (isRemoteDevice) peerController?.sendMessage(body) == true else true
+                        val sent = if (isRemoteDevice) peerCoordinator?.sendMessage(body) == true else true
                         if (sent) {
                             val existing = chats.firstOrNull { it.person == target } ?: LocalConversation(target, emptyList())
                             val updated = existing.copy(messages = existing.messages + LocalChatMessage(body, true, System.currentTimeMillis()))
