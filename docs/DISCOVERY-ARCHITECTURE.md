@@ -323,11 +323,26 @@ The authenticated moderator API is:
 Every request uses the device's Keystore-backed ECDSA signature. The
 server checks owner identities against `ZETZITO_ADMIN_USER_IDS` and
 moderator identities against the persisted staff registry. Unauthorized
-devices receive HTTP 403. The moderation screen can list reports, mark them
-reviewed, or dismiss them. It does **not** yet suspend or ban accounts, delete
-content, send user-facing moderation notices, provide appeals, or support
-multiple staff roles. Marking a report reviewed is an administrative record,
-not proof that a violation was confirmed or that enforcement occurred.
+devices receive HTTP 403. The moderation screen can list reports, mark them reviewed, or dismiss
+them. Authorized moderators can also issue:
+
+- **WARNING:** a recorded warning that does not block access.
+- **SUSPENSION:** temporary restriction from publishing/discovery and
+  signaling, with a duration from 1 hour to 30 days.
+- **BAN:** a permanent restriction until an authorized moderator lifts it.
+
+Active restrictions are checked by directory profile publication, heartbeat,
+discovery queries, and signaling authentication. A suspension or ban removes
+the user's public directory profile. Lifting a restriction is recorded in the
+moderation history. Sanction records retain the moderator device ID, reason,
+timestamp, optional report reference, and expiry when applicable. This is
+device-identity enforcement, not a legal-identity or account-level system,
+and it cannot remotely erase content already saved by other users.
+
+The current version does not delete content, send user-facing moderation
+notices, or provide an appeals workflow. Marking a report reviewed is an
+administrative record, not proof that a violation was confirmed or that
+enforcement occurred.
 
 The current identity is device-specific. Reinstalling the app or changing
 devices may create a different fingerprint; update the server allowlist only
