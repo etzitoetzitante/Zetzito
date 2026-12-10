@@ -44,6 +44,8 @@ private data class DirectoryProfile(
 
 
 private val directoryReports = ConcurrentLinkedDeque<JsonObject>()
+private val directorySanctions = ConcurrentHashMap<String, JsonObject>()
+private val directorySanctionHistory = ConcurrentLinkedDeque<JsonObject>()
 private val directoryOwnerIds: Set<String> = System.getenv("ZETZITO_ADMIN_USER_IDS")
     .orEmpty().split(",").map { it.trim().lowercase() }
     .filter { it.matches(Regex("^[a-f0-9]{64}$")) }.toSet()
@@ -97,6 +99,17 @@ private fun loadDirectoryState() {
             val submitted = r["submittedAt"]?.jsonPrimitive?.longOrNull ?: 0L
             if (System.currentTimeMillis() - submitted < 180L * 24 * 60 * 60 * 1000) directoryReports.addLast(r)
         }
+        root["sanctions"]?.jsonArray?.forEach { item ->
+            val sanction = item.jsonObject
+            val target = sanction["targetUserId"]?.jsonPrimitive?.contentOrNull.orEmpty()
+            val kind = sanction["type"]?.jsonPrimitive?.contentOrNull.orEmpty()
+            val expiry = sanction["expiresAt"]?.jsonPrimitive?.longOrNull
+            if (target.matches(Regex("^[a-f0-9]{64}$")) && kind in setOf("WARNING", "SUSPENSION", "BAN") &&
+                (expiry == null || expiry > System.currentTimeMillis())) directorySanctions[target] = sanction
+        }
+        root["sanctionHistory"]?.jsonArray?.forEach { item ->
+            directorySanctionHistory.addLast(item.jsonObject)
+        }
         root["moderators"]?.jsonArray?.forEach { item ->
             val moderator = item.jsonObject
             val id = moderator["userId"]?.jsonPrimitive?.contentOrNull.orEmpty()
@@ -138,6 +151,8 @@ private fun persistDirectoryState() {
                 put("moderatorInvites", JsonArray(directoryModeratorInvites.map { (hash, expiry) ->
                     buildJsonObject { put("codeHash", hash); put("expiresAt", expiry) }
                 }))
+                put("sanctions", JsonArray(directorySanctions.values.toList()))
+                put("sanctionHistory", JsonArray(directorySanctionHistory.toList().takeLast(5000)))
             }
             directoryStateFile.parentFile?.mkdirs()
             val temp = File(directoryStateFile.parentFile, directoryStateFile.name + ".tmp")
@@ -160,6 +175,9 @@ fun Route.directoryRoutes() {
             val raw = call.receiveText()
             if (raw.length > DIRECTORY_MAX_BODY) return@post call.respondText("Payload too large", status = io.ktor.http.HttpStatusCode.PayloadTooLarge)
             val auth = authenticateDirectoryRequest(call, "POST", "/v1/directory/profile", raw) ?: return@post
+            activeDirectorySanction(auth.first)?.let {
+                return@post call.respondText("Account restricted: ${it["type"]?.jsonPrimitive?.contentOrNull}", status = io.ktor.http.HttpStatusCode.Forbidden)
+            }
             val body = runCatching { Json.parseToJsonElement(raw).jsonObject }.getOrNull()
                 ?: return@post call.respondText("Invalid JSON", status = io.ktor.http.HttpStatusCode.BadRequest)
             val displayName = body["displayName"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty()
@@ -192,6 +210,9 @@ fun Route.directoryRoutes() {
             val raw = call.receiveText()
             if (raw.length > 1024) return@post call.respondText("Payload too large", status = io.ktor.http.HttpStatusCode.PayloadTooLarge)
             val auth = authenticateDirectoryRequest(call, "POST", "/v1/directory/heartbeat", raw) ?: return@post
+            activeDirectorySanction(auth.first)?.let {
+                return@post call.respondText("Account restricted", status = io.ktor.http.HttpStatusCode.Forbidden)
+            }
             val profile = directoryProfiles[auth.first]
                 ?: return@post call.respondText("Profile not registered", status = io.ktor.http.HttpStatusCode.NotFound)
             profile.lastActiveAt = System.currentTimeMillis()
@@ -349,6 +370,75 @@ fun Route.directoryRoutes() {
         }
 
 
+
+        get("/admin/sanctions") {
+            val auth = authenticateDirectoryRequest(call, "GET", "/v1/directory/admin/sanctions", "") ?: return@get
+            if (!canModerateDirectory(auth.first)) return@get call.respondText("Administrator access required", status = io.ktor.http.HttpStatusCode.Forbidden)
+            val now = System.currentTimeMillis()
+            directorySanctions.entries.removeIf { (_, value) ->
+                val expiry = value["expiresAt"]?.jsonPrimitive?.longOrNull
+                expiry != null && expiry <= now
+            }
+            call.respondText(JsonArray(directorySanctions.values.sortedByDescending {
+                it["createdAt"]?.jsonPrimitive?.longOrNull ?: 0L
+            }).toString(), contentType = io.ktor.http.ContentType.Application.Json)
+        }
+
+        post("/admin/sanctions/{userId}") {
+            val raw = call.receiveText()
+            if (raw.length > 2048) return@post call.respondText("Payload too large", status = io.ktor.http.HttpStatusCode.PayloadTooLarge)
+            val target = call.parameters["userId"] ?: return@post call.respondText("Missing user ID", status = io.ktor.http.HttpStatusCode.BadRequest)
+            if (!target.matches(Regex("^[a-f0-9]{64}$"))) return@post call.respondText("Invalid user ID", status = io.ktor.http.HttpStatusCode.BadRequest)
+            val path = "/v1/directory/admin/sanctions/$target"
+            val auth = authenticateDirectoryRequest(call, "POST", path, raw) ?: return@post
+            if (!canModerateDirectory(auth.first)) return@post call.respondText("Administrator access required", status = io.ktor.http.HttpStatusCode.Forbidden)
+            if (target == auth.first || isDirectoryOwner(target)) return@post call.respondText("Cannot sanction this account", status = io.ktor.http.HttpStatusCode.Forbidden)
+            val body = runCatching { Json.parseToJsonElement(raw).jsonObject }.getOrNull()
+                ?: return@post call.respondText("Invalid JSON", status = io.ktor.http.HttpStatusCode.BadRequest)
+            val type = body["type"]?.jsonPrimitive?.contentOrNull?.uppercase().orEmpty()
+            val reason = body["reason"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty().take(500)
+            val durationHours = body["durationHours"]?.jsonPrimitive?.intOrNull ?: 0
+            val reportId = body["reportId"]?.jsonPrimitive?.contentOrNull?.take(36)
+            if (type !in setOf("WARNING", "SUSPENSION", "BAN") || reason.isBlank() ||
+                (type == "SUSPENSION" && durationHours !in 1..720) ||
+                (type != "SUSPENSION" && durationHours != 0)) {
+                return@post call.respondText("Invalid sanction", status = io.ktor.http.HttpStatusCode.BadRequest)
+            }
+            val now = System.currentTimeMillis()
+            val sanction = buildJsonObject {
+                put("sanctionId", java.util.UUID.randomUUID().toString())
+                put("targetUserId", target); put("type", type); put("reason", reason)
+                put("moderatorUserId", auth.first); put("createdAt", now)
+                if (type == "SUSPENSION") put("expiresAt", now + durationHours * 60L * 60L * 1000L)
+                if (reportId != null) put("reportId", reportId)
+            }
+            synchronized(directoryStateLock) {
+                directorySanctions[target] = sanction
+                directorySanctionHistory.addLast(sanction)
+                while (directorySanctionHistory.size > 5000) directorySanctionHistory.pollFirst()
+                if (type == "BAN" || type == "SUSPENSION") directoryProfiles.remove(target)
+                persistDirectoryState()
+            }
+            call.respondText(sanction.toString(), contentType = io.ktor.http.ContentType.Application.Json)
+        }
+
+        delete("/admin/sanctions/{userId}") {
+            val target = call.parameters["userId"] ?: return@delete call.respondText("Missing user ID", status = io.ktor.http.HttpStatusCode.BadRequest)
+            if (!target.matches(Regex("^[a-f0-9]{64}$"))) return@delete call.respondText("Invalid user ID", status = io.ktor.http.HttpStatusCode.BadRequest)
+            val auth = authenticateDirectoryRequest(call, "DELETE", "/v1/directory/admin/sanctions/$target", "") ?: return@delete
+            if (!canModerateDirectory(auth.first)) return@delete call.respondText("Administrator access required", status = io.ktor.http.HttpStatusCode.Forbidden)
+            val removed = directorySanctions.remove(target)
+                ?: return@delete call.respondText("Sanction not found", status = io.ktor.http.HttpStatusCode.NotFound)
+            val lift = buildJsonObject {
+                put("sanctionId", removed["sanctionId"] ?: JsonPrimitive(""))
+                put("targetUserId", target); put("type", "LIFTED")
+                put("moderatorUserId", auth.first); put("createdAt", System.currentTimeMillis())
+            }
+            directorySanctionHistory.addLast(lift)
+            persistDirectoryState()
+            call.respondText("{\"ok\":true}")
+        }
+
         // Owner-only staff management. Moderator invitations are one-time,
         // expire after 24 hours, and are stored only as SHA-256 hashes.
         get("/admin/staff") {
@@ -441,6 +531,7 @@ fun Route.directoryRoutes() {
             val code = call.request.queryParameters["code"]?.uppercase().orEmpty()
             if (!code.matches(Regex("^[A-Z]{2}$"))) return@get call.respondText("Invalid country", status = io.ktor.http.HttpStatusCode.BadRequest)
             val auth = authenticateDirectoryRequest(call, "GET", "/v1/directory/country?code=$code", "") ?: return@get
+            activeDirectorySanction(auth.first)?.let { return@get call.respondText("Account restricted", status = io.ktor.http.HttpStatusCode.Forbidden) }
             val now = System.currentTimeMillis()
             pruneDirectory(now)
             val result = directoryProfiles.values.asSequence()
@@ -456,6 +547,7 @@ fun Route.directoryRoutes() {
             val raw = call.receiveText()
             if (raw.length > 2048) return@post call.respondText("Payload too large", status = io.ktor.http.HttpStatusCode.PayloadTooLarge)
             val auth = authenticateDirectoryRequest(call, "POST", "/v1/directory/nearby", raw) ?: return@post
+            activeDirectorySanction(auth.first)?.let { return@post call.respondText("Account restricted", status = io.ktor.http.HttpStatusCode.Forbidden) }
             val body = runCatching { Json.parseToJsonElement(raw).jsonObject }.getOrNull()
                 ?: return@post call.respondText("Invalid JSON", status = io.ktor.http.HttpStatusCode.BadRequest)
             val lat = body["latitude"]?.jsonPrimitive?.doubleOrNull
@@ -523,6 +615,19 @@ private suspend fun authenticateDirectoryRequest(
     return userId to publicKey
 }
 
+
+internal fun activeDirectorySanction(userId: String): JsonObject? {
+    val sanction = directorySanctions[userId] ?: return null
+    val type = sanction["type"]?.jsonPrimitive?.contentOrNull ?: return null
+    val expiry = sanction["expiresAt"]?.jsonPrimitive?.longOrNull
+    if (type == "WARNING") return null
+    if (expiry != null && expiry <= System.currentTimeMillis()) {
+        directorySanctions.remove(userId, sanction)
+        persistDirectoryState()
+        return null
+    }
+    return sanction
+}
 
 internal fun isDirectoryBlocked(first: String, second: String): Boolean =
     directoryBlocks[first]?.contains(second) == true || directoryBlocks[second]?.contains(first) == true
