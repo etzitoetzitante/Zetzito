@@ -75,6 +75,7 @@ class PeerIdentityAuthenticator(
         val issuedAt = challenge.getLong("issuedAt")
         val expiresAt = challenge.getLong("expiresAt")
         val transcriptHash = challenge.getString("transcriptHash")
+        require(challenge.getString("sessionId") == sessionId) { "Peer challenge session mismatch" }
         validateChallenge(sessionId, challengerId, responderId, nonce, issuedAt, expiresAt, transcriptHash)
         require(transcriptHash == expectedTranscriptHash) { "Peer challenge is not bound to this WebRTC negotiation" }
         require(challengerId == expectedRemoteUserId) { "Unexpected peer challenge sender" }
