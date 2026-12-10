@@ -1245,6 +1245,7 @@ private fun AdministrationScreen(directoryServerUrl: String, onBack: () -> Unit)
     var selectedFilter by remember { mutableStateOf("PENDING") }
     var isOwner by remember { mutableStateOf(false) }
     var moderators by remember { mutableStateOf<List<org.json.JSONObject>>(emptyList()) }
+    var activeSanctions by remember { mutableStateOf<List<org.json.JSONObject>>(emptyList()) }
     var inviteCode by remember { mutableStateOf("") }
     var staffStatus by remember { mutableStateOf("") }
 
@@ -1254,6 +1255,7 @@ private fun AdministrationScreen(directoryServerUrl: String, onBack: () -> Unit)
             try {
                 isOwner = client.checkOwnerAccess()
                 if (isOwner) moderators = client.fetchModerators()
+                activeSanctions = client.fetchActiveSanctions()
             } finally {
                 client.close()
             }
@@ -1350,7 +1352,48 @@ private fun AdministrationScreen(directoryServerUrl: String, onBack: () -> Unit)
                 }
             }
         }
-        Spacer(Modifier.height(12.dp))
+        if (activeSanctions.isNotEmpty()) {
+            Spacer(Modifier.height(10.dp))
+            Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = Panel), shape = RoundedCornerShape(16.dp)) {
+                Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Sanciones activas", fontWeight = FontWeight.Bold)
+                    activeSanctions.forEach { sanction ->
+                        val targetId = sanction.optString("targetUserId")
+                        val sanctionType = sanction.optString("type")
+                        Column(Modifier.fillMaxWidth()) {
+                            Text(
+                                when (sanctionType) {
+                                    "BAN" -> "Expulsión permanente"
+                                    "SUSPENSION" -> "Suspensión temporal"
+                                    else -> "Advertencia"
+                                },
+                                fontWeight = FontWeight.SemiBold
+                            )
+                            Text("Usuario: ${targetId.take(16)}…", color = Muted, fontSize = 11.sp)
+                            Text(sanction.optString("reason"), color = Muted, fontSize = 11.sp)
+                            if (sanction.has("expiresAt")) Text("Vence: ${sanction.optLong("expiresAt")}", color = Muted, fontSize = 10.sp)
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                                TextButton(onClick = {
+                                    scope.launch {
+                                        val client = runCatching { GlobalDirectoryClient(directoryServerUrl) }.getOrNull() ?: return@launch
+                                        try {
+                                            client.liftSanction(targetId)
+                                            activeSanctions = activeSanctions.filterNot { it.optString("targetUserId") == targetId }
+                                            staffStatus = "Sanción retirada. El usuario podrá volver a conectarse."
+                                        } catch (error: Exception) {
+                                            staffStatus = "No se pudo retirar la sanción: ${error.message}"
+                                        } finally { client.close() }
+                                    }
+                                }) { Text("Levantar sanción", color = Pink) }
+                            }
+                        }
+                        Divider(color = Muted.copy(alpha = 0.2f))
+                    }
+                }
+            }
+        }
+        if (staffStatus.isNotBlank()) Text(staffStatus, color = Muted, fontSize = 11.sp)
+        Spacer(Modifier.height(8.dp))
         Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 listOf("PENDING" to "Pendientes", "REVIEWED" to "Revisadas").forEach { (key, label) ->
@@ -1380,29 +1423,67 @@ private fun AdministrationScreen(directoryServerUrl: String, onBack: () -> Unit)
                         if (details.isNotBlank()) Text("Detalles: $details", fontSize = 12.sp)
                         Text("Estado: ${report.optString("status", "PENDING")}", color = Violet, fontSize = 12.sp)
                         if (report.optString("status", "PENDING") == "PENDING") {
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                Button(onClick = {
-                                    scope.launch {
-                                        val actionClient = runCatching { GlobalDirectoryClient(directoryServerUrl) }.getOrNull()
-                                        if (actionClient != null) {
-                                            runCatching { actionClient.reviewModerationReport(report.optString("reportId"), "REVIEWED") }
-                                                .onSuccess { refresh() }
-                                                .onFailure { status = "No se pudo guardar: ${it.message}" }
-                                            actionClient.close()
+                            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    Button(onClick = {
+                                        scope.launch {
+                                            val actionClient = runCatching { GlobalDirectoryClient(directoryServerUrl) }.getOrNull()
+                                            if (actionClient != null) {
+                                                runCatching { actionClient.reviewModerationReport(report.optString("reportId"), "REVIEWED") }
+                                                    .onSuccess { refresh() }
+                                                    .onFailure { status = "No se pudo guardar: ${it.message}" }
+                                                actionClient.close()
+                                            }
                                         }
-                                    }
-                                }, colors = ButtonDefaults.buttonColors(containerColor = Violet)) { Text("Marcar revisada") }
+                                    }, colors = ButtonDefaults.buttonColors(containerColor = Violet)) { Text("Revisada") }
+                                    OutlinedButton(onClick = {
+                                        scope.launch {
+                                            val actionClient = runCatching { GlobalDirectoryClient(directoryServerUrl) }.getOrNull()
+                                            if (actionClient != null) {
+                                                runCatching { actionClient.reviewModerationReport(report.optString("reportId"), "DISMISSED") }
+                                                    .onSuccess { refresh() }
+                                                    .onFailure { status = "No se pudo descartar: ${it.message}" }
+                                                actionClient.close()
+                                            }
+                                        }
+                                    }) { Text("Descartar") }
+                                }
+                                Text("Acciones de moderación", color = Muted, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    OutlinedButton(onClick = {
+                                        scope.launch {
+                                            val client = runCatching { GlobalDirectoryClient(directoryServerUrl) }.getOrNull() ?: return@launch
+                                            try {
+                                                client.applySanction(report.optString("targetUserId"), "WARNING", "Advertencia por denuncia ${report.optString("reportId")}: ${report.optString("reason")}", reportId = report.optString("reportId"))
+                                                staffStatus = "Advertencia registrada."
+                                                refreshStaff()
+                                            } catch (error: Exception) { status = "No se pudo advertir: ${error.message}" }
+                                            finally { client.close() }
+                                        }
+                                    }) { Text("Advertir", fontSize = 11.sp) }
+                                    OutlinedButton(onClick = {
+                                        scope.launch {
+                                            val client = runCatching { GlobalDirectoryClient(directoryServerUrl) }.getOrNull() ?: return@launch
+                                            try {
+                                                client.applySanction(report.optString("targetUserId"), "SUSPENSION", "Suspensión por denuncia ${report.optString("reportId")}: ${report.optString("reason")}", 24, report.optString("reportId"))
+                                                staffStatus = "Suspensión de 24 horas aplicada."
+                                                refreshStaff()
+                                            } catch (error: Exception) { status = "No se pudo suspender: ${error.message}" }
+                                            finally { client.close() }
+                                        }
+                                    }) { Text("Suspender 24 h", fontSize = 11.sp) }
+                                }
                                 OutlinedButton(onClick = {
                                     scope.launch {
-                                        val actionClient = runCatching { GlobalDirectoryClient(directoryServerUrl) }.getOrNull()
-                                        if (actionClient != null) {
-                                            runCatching { actionClient.reviewModerationReport(report.optString("reportId"), "DISMISSED") }
-                                                .onSuccess { refresh() }
-                                                .onFailure { status = "No se pudo descartar: ${it.message}" }
-                                            actionClient.close()
-                                        }
+                                        val client = runCatching { GlobalDirectoryClient(directoryServerUrl) }.getOrNull() ?: return@launch
+                                        try {
+                                            client.applySanction(report.optString("targetUserId"), "BAN", "Expulsión permanente por denuncia ${report.optString("reportId")}: ${report.optString("reason")}", reportId = report.optString("reportId"))
+                                            staffStatus = "Expulsión permanente aplicada."
+                                            refreshStaff()
+                                        } catch (error: Exception) { status = "No se pudo expulsar: ${error.message}" }
+                                        finally { client.close() }
                                     }
-                                }) { Text("Descartar") }
+                                }, modifier = Modifier.fillMaxWidth()) { Text("Expulsar permanentemente") }
                             }
                         } else {
                             Text("Moderador: ${report.optString("moderatorUserId").take(12)}…", color = Muted, fontSize = 10.sp)
