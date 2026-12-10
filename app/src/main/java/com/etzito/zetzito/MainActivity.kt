@@ -1087,7 +1087,7 @@ private fun ChatsScreen(context: Context, blockedPeople: Set<String>, directoryS
             Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = Panel), shape = RoundedCornerShape(16.dp)) {
                 Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text("Conexión entre dispositivos", fontWeight = FontWeight.Bold, fontSize = 17.sp)
-                    Text("Comparte tu ID y clave pública. En un teléfono pulsa «Esperar conexión» y en el otro «Conectar ahora». Ambos deben usar el mismo servidor.", color = Muted, fontSize = 12.sp)
+                    Text("Comparte tu ID y clave pública. En un teléfono pulsa «Esperar conexión» y en el otro «Conectar ahora». Ambos deben usar el mismo servidor y mantener Zetzito abierto en Chats.", color = Muted, fontSize = 12.sp)
                     Text("Tu ID de dispositivo", color = Violet, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                     SelectionContainer { Text(if (myDeviceId.isBlank()) "Generando…" else myDeviceId, fontSize = 10.sp) }
                     Text("Tu clave pública", color = Violet, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
