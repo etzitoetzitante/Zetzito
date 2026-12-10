@@ -90,6 +90,12 @@ private suspend fun DefaultWebSocketServerSession.handleSignalingSocket() {
     }
 
     val userId = auth.string("userId") ?: return
+    val sanction = activeDirectorySanction(userId)
+    if (sanction != null) {
+        val type = sanction["type"]?.jsonPrimitive?.contentOrNull ?: "RESTRICTED"
+        close(CloseReason(CloseReason.Codes.VIOLATED_POLICY, "Account restricted: $type"))
+        return
+    }
     val peer = Peer(userId, this)
     if (peers.putIfAbsent(userId, peer) != null) {
         close(CloseReason(CloseReason.Codes.VIOLATED_POLICY, "Device already connected"))
