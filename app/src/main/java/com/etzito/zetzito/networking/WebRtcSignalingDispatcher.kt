@@ -26,6 +26,7 @@ class WebRtcSignalingDispatcher(
         fun onConnectionRejected()
         fun onPeerDisconnected()
         fun onPeerAuthMessage(type: SignalingMessageType, payload: JSONObject)
+        fun onRemoteDescription(type: SignalingMessageType, sdp: String) = Unit
         fun onSignalingError(message: String)
         fun onClosed()
     }
@@ -149,8 +150,16 @@ class WebRtcSignalingDispatcher(
                 SignalingMessageType.CONNECTION_REQUEST -> listener.onConnectionRequest(message.sessionId)
                 SignalingMessageType.CONNECTION_ACCEPTED -> listener.onConnectionAccepted()
                 SignalingMessageType.CONNECTION_REJECTED -> listener.onConnectionRejected()
-                SignalingMessageType.SDP_OFFER -> peer.acceptOffer(message.payload.getString("sdp"))
-                SignalingMessageType.SDP_ANSWER -> peer.acceptAnswer(message.payload.getString("sdp"))
+                SignalingMessageType.SDP_OFFER -> {
+                    val sdp = message.payload.getString("sdp")
+                    listener.onRemoteDescription(message.type, sdp)
+                    peer.acceptOffer(sdp)
+                }
+                SignalingMessageType.SDP_ANSWER -> {
+                    val sdp = message.payload.getString("sdp")
+                    listener.onRemoteDescription(message.type, sdp)
+                    peer.acceptAnswer(sdp)
+                }
                 SignalingMessageType.ICE_CANDIDATE -> {
                     val candidate = IceCandidate(
                         message.payload.getString("sdpMid"),
