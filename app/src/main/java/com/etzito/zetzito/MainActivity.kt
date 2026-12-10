@@ -1455,6 +1455,7 @@ private fun AdministrationScreen(directoryServerUrl: String, onBack: () -> Unit)
                                             val client = runCatching { GlobalDirectoryClient(directoryServerUrl) }.getOrNull() ?: return@launch
                                             try {
                                                 client.applySanction(report.optString("targetUserId"), "WARNING", "Advertencia por denuncia ${report.optString("reportId")}: ${report.optString("reason")}", reportId = report.optString("reportId"))
+                                                client.reviewModerationReport(report.optString("reportId"), "REVIEWED", "Se emitió una advertencia.")
                                                 staffStatus = "Advertencia registrada."
                                                 refreshStaff()
                                             } catch (error: Exception) { status = "No se pudo advertir: ${error.message}" }
@@ -1466,6 +1467,7 @@ private fun AdministrationScreen(directoryServerUrl: String, onBack: () -> Unit)
                                             val client = runCatching { GlobalDirectoryClient(directoryServerUrl) }.getOrNull() ?: return@launch
                                             try {
                                                 client.applySanction(report.optString("targetUserId"), "SUSPENSION", "Suspensión por denuncia ${report.optString("reportId")}: ${report.optString("reason")}", 24, report.optString("reportId"))
+                                                client.reviewModerationReport(report.optString("reportId"), "REVIEWED", "Se aplicó una suspensión de 24 horas.")
                                                 staffStatus = "Suspensión de 24 horas aplicada."
                                                 refreshStaff()
                                             } catch (error: Exception) { status = "No se pudo suspender: ${error.message}" }
@@ -1478,6 +1480,7 @@ private fun AdministrationScreen(directoryServerUrl: String, onBack: () -> Unit)
                                         val client = runCatching { GlobalDirectoryClient(directoryServerUrl) }.getOrNull() ?: return@launch
                                         try {
                                             client.applySanction(report.optString("targetUserId"), "BAN", "Expulsión permanente por denuncia ${report.optString("reportId")}: ${report.optString("reason")}", reportId = report.optString("reportId"))
+                                            client.reviewModerationReport(report.optString("reportId"), "REVIEWED", "Se aplicó una expulsión permanente.")
                                             staffStatus = "Expulsión permanente aplicada."
                                             refreshStaff()
                                         } catch (error: Exception) { status = "No se pudo expulsar: ${error.message}" }
