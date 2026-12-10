@@ -1052,7 +1052,11 @@ private fun ChatsScreen(context: Context, blockedPeople: Set<String>, directoryS
                         scope.launch { peerStatus = "Error: $message" }
                     }
                     override fun onClosed() {
-                        scope.launch { peerAuthenticated = false; dataChannelOpen = false }
+                        scope.launch {
+                            peerAuthenticated = false
+                            dataChannelOpen = false
+                            peerStatus = "Conexión cerrada."
+                        }
                     }
                 }
             )
