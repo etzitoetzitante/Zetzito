@@ -27,6 +27,7 @@ class WebRtcPeerManager(
         fun onLocalDescription(type: SessionDescription.Type, sdp: String)
         fun onLocalIceCandidate(candidate: IceCandidate)
         fun onConnectionStateChanged(state: PeerConnection.PeerConnectionState)
+        fun onDataChannelStateChanged(state: DataChannel.State) = Unit
         fun onMessageReceived(message: String)
         fun onError(message: String)
     }
@@ -169,7 +170,9 @@ class WebRtcPeerManager(
         dataChannelRegistered = true
         channel.registerObserver(object : DataChannel.Observer {
             override fun onBufferedAmountChange(previousAmount: Long) = Unit
-            override fun onStateChange() = Unit
+            override fun onStateChange() {
+                listener.onDataChannelStateChanged(channel.state())
+            }
             override fun onMessage(buffer: DataChannel.Buffer) {
                 if (buffer.binary || buffer.data.remaining() > MAX_CHAT_MESSAGE_CHARS * 4) {
                     listener.onError("Unsupported or oversized data-channel message")
