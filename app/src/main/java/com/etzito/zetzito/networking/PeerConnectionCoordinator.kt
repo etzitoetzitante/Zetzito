@@ -312,5 +312,10 @@ class PeerConnectionCoordinator(
 
     companion object {
         private const val MAX_REMEMBERED_MESSAGE_IDS = 256
+
+        /** Public STUN bootstrap; production deployments should also provide authenticated TURN. */
+        fun defaultIceServers(): List<PeerConnection.IceServer> = listOf(
+            PeerConnection.IceServer.builder("stun:stun.l.google.com:19302").createIceServer()
+        )
     }
 }
