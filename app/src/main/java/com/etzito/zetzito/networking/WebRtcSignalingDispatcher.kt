@@ -85,7 +85,13 @@ class WebRtcSignalingDispatcher(
 
     suspend fun disconnect() {
         if (closed) return
-        try { send(SignalingMessageType.DISCONNECT) } finally { close() }
+        try {
+            send(SignalingMessageType.DISCONNECT)
+        } finally {
+            close()
+            // Await socket shutdown before the owning Ktor client is disposed.
+            runCatching { connection.close() }
+        }
     }
 
     fun close() {
