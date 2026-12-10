@@ -993,6 +993,14 @@ private fun ChatsScreen(context: Context, blockedPeople: Set<String>, directoryS
         onDispose { peerCoordinator?.close() }
     }
 
+    LaunchedEffect(blockedPeople, peerCoordinator) {
+        peerCoordinator?.enforceBlockList(blockedPeople)
+        if (remoteDeviceId in blockedPeople) {
+            peerAuthenticated = false
+            dataChannelOpen = false
+        }
+    }
+
     fun startPeerSession(outgoing: Boolean) {
         val target = remoteDeviceId.trim()
         val targetKey = remotePublicKey.trim()
